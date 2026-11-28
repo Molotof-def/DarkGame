@@ -1,5 +1,5 @@
 {
-"name": "darkgames-miniapp",
+  "name": "darkgames-miniapp",
   "version": "0.2.0",
   "private": true,
   "description": "DARKGAMES — Telegram Mini App game hub (Express + PostgreSQL)",
