@@ -133,3 +133,65 @@ test('dates: week and streak math', () => {
   assert.strictEqual(D.streakFrom(['2026-11-27'], '2026-11-28'), 1);
   assert.strictEqual(D.streakFrom(['2026-11-25'], '2026-11-28'), 0);
 });
+
+test('pulse echo: timing windows, combo, strays and cheats', () => {
+  const s = G.createGame('pulse_echo', { seed: 'p' });
+  const last = s.state.beats[s.state.beats.length - 1].t;
+  const perfect = s.state.beats.map((b) => ({ l: b.lane, t: b.t }));
+  const r = G.pulseSubmit(s.state, perfect, last + 3000);
+  assert.ok(r.result.won && r.result.stats.fullCombo && r.result.stats.perfect === 28 && r.result.score > 2800, JSON.stringify(r));
+  const spam = [];
+  for (let t = 0; t < last; t += 200) for (let l = 0; l < 4; l++) spam.push({ l, t });
+  const sp = G.pulseSubmit(s.state, spam, last + 3000);
+  assert.ok(sp.result.stats.strays > 100 && sp.result.score < r.result.score / 2, 'spamming is punished');
+  assert.ok(G.pulseSubmit(s.state, perfect, 1000).reject, 'instant submit rejected');
+  assert.ok(G.pulseSubmit(s.state, [{ l: 9, t: 100 }], last + 3000).reject);
+  assert.ok(!G.pulseSubmit(s.state, [], last + 3000).reject, 'no taps is a valid loss');
+});
+
+test('phase lock: probes, lock-in, misses and server-only secrets', () => {
+  const s = G.createGame('phase_lock');
+  assert.ok(!JSON.stringify(s.config).includes('secrets'));
+  let st = s.state, r;
+  for (let i = 0; i < 3; i++) {
+    const secret = st.secrets[st.idx];
+    const probe = G.lockAction(st, { type: 'probe', angle: secret }, 1000);
+    assert.strictEqual(probe.out.signal, 100); st = probe.state;
+    r = G.lockAction(st, { type: 'lock', angle: secret }, 20000); st = r.state;
+  }
+  assert.ok(r.done && r.result.won && r.result.stats.precise === 3 && r.result.score > 1500, JSON.stringify(r));
+  let t = G.createGame('phase_lock').state;
+  const bad = (t.secrets[0] + 90) % 360;
+  let m = G.lockAction(t, { type: 'lock', angle: bad }, 1000);
+  assert.strictEqual(m.out.lock, 'miss');
+  m = G.lockAction(m.state, { type: 'lock', angle: bad }, 2000);
+  assert.ok(m.done && !m.result.won);
+  assert.ok(G.lockAction(t, { type: 'probe', angle: 400 }, 0).error);
+  let p = t;
+  for (let i = 0; i < 10; i++) p = G.lockAction(p, { type: 'probe', angle: 5 }, 0).state;
+  assert.ok(G.lockAction(p, { type: 'probe', angle: 5 }, 0).error, 'probe limit enforced');
+});
+
+test('void drift: caps', () => {
+  const st = G.createGame('void_drift').state;
+  const ok = G.driftSubmit(st, { durationMs: 40000, orbs: 20, graze: 30 }, 41000);
+  assert.strictEqual(ok.result.score, 1000 + 800 + 240);
+  assert.ok(G.driftSubmit(st, { durationMs: 40000, orbs: 900, graze: 30 }, 41000).reject);
+  assert.ok(G.driftSubmit(st, { durationMs: 90000, orbs: 1, graze: 1 }, 41000).reject);
+  assert.ok(G.driftSubmit(st, { durationMs: 1000, orbs: 0, graze: 0 }, 41000).reject);
+});
+
+test('chain blast: optimum is reachable and scoring is monotonic', () => {
+  const s = G.createGame('chain_blast', { seed: 'c' });
+  const picks = s.state.levels.map((lv) => {
+    let best = null, bs = -1;
+    for (let i = 0; i < lv.nodes.length; i++) for (let j = i + 1; j < lv.nodes.length; j++) { const n = G.chainReach(lv.nodes, [i, j]).size; if (n > bs) { bs = n; best = [i, j]; } }
+    assert.strictEqual(bs, lv.optimal); return best;
+  });
+  const good = G.chainSubmit(s.state, picks, 20000);
+  assert.ok(good.result.won && good.result.stats.perfectLevels === 3);
+  const weak = G.chainSubmit(s.state, s.state.levels.map(() => [0, 1]), 20000);
+  assert.ok(weak.result.score <= good.result.score);
+  assert.ok(G.chainSubmit(s.state, [[0, 0], [0, 1], [0, 1]], 20000).reject);
+  assert.ok(G.chainSubmit(s.state, picks, 100).reject);
+});

@@ -82,6 +82,14 @@ const server = http.createServer((req, res) => {
       if (s.game === 'rift_navigator') out = G.riftSubmit(s.state, b.paths, el);
       else if (s.game === 'signal_weaver') out = G.weaverSubmit(s.state, b.stages, el);
       else if (s.game === 'reactor_core') out = G.reactorSubmit(s.state, b.taps, el);
+      else if (s.game === 'pulse_echo') out = G.pulseSubmit(s.state, b.taps, el);
+      else if (s.game === 'void_drift') out = G.driftSubmit(s.state, b.claim, el);
+      else if (s.game === 'chain_blast') out = G.chainSubmit(s.state, b.picks, el);
+      else if (s.game === 'phase_lock') {
+        const o = G.lockAction(s.state, b, el); if (o.error) return send(res, 400, { error: o.error });
+        s.state = o.state; if (!o.done) return send(res, 200, o.out);
+        return send(res, 200, { ...finalize(s, o.result), done: true, reveal: o.reveal });
+      }
       else out = G.runnerSubmit(s.state, b.claim, el);
       if (out.reject) { s.done = true; return send(res, 422, { error: out.reject }); }
       return send(res, 200, finalize(s, out.result));

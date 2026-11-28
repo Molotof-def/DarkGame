@@ -11,7 +11,7 @@ const { RANKS } = require('./progression');
 const wins = (c, g) => (c.byGame[g] ? Number(c.byGame[g].wins) : 0);
 const last = (c, g) => c.last && c.last.game === g;
 const rankAtLeast = (c, id) => c.player.rating >= RANKS.find((r) => r.id === id).min;
-const ALL = ['neon_runner', 'cipher_zero', 'rift_navigator', 'reactor_core', 'signal_weaver'];
+const ALL = ['neon_runner', 'cipher_zero', 'rift_navigator', 'reactor_core', 'signal_weaver', 'pulse_echo', 'phase_lock', 'void_drift', 'chain_blast'];
 
 const DEFS = [
   // — legacy v0.1 ids keep working —
@@ -47,6 +47,22 @@ const DEFS = [
   { id: 'weaver_win', title: 'Сеть жива', desc: 'Реши SIGNAL WEAVER', tokens: 20, xp: 30, badge: '⌬', test: (c) => last(c, 'signal_weaver') && c.last.won },
   { id: 'weaver_efficient', title: 'Экономный ткач', desc: 'Реши SIGNAL WEAVER с эффективностью 90%+', tokens: 70, xp: 70, test: (c) => last(c, 'signal_weaver') && c.last.won && c.last.stats.efficiency >= 0.9 },
   { id: 'weaver_speed', title: 'Короткое замыкание', desc: 'Реши SIGNAL WEAVER быстрее 60 секунд', secret: true, tokens: 60, xp: 60, test: (c) => last(c, 'signal_weaver') && c.last.won && c.last.stats.seconds < 60 },
+  // — PULSE ECHO —
+  { id: 'pulse_win', title: 'В такт', desc: 'Попади не менее чем в 20 из 28 ударов PULSE ECHO', tokens: 30, xp: 40, badge: '♪', test: (c) => last(c, 'pulse_echo') && c.last.won },
+  { id: 'pulse_perfect', title: 'Метроном', desc: '15 идеальных попаданий за один матч', tokens: 60, xp: 60, test: (c) => last(c, 'pulse_echo') && c.last.stats.perfect >= 15 },
+  { id: 'pulse_fc', title: 'Full Combo', desc: 'Пройди PULSE ECHO без единого промаха', secret: true, tokens: 150, xp: 150, badge: '♫', test: (c) => last(c, 'pulse_echo') && c.last.stats.fullCombo },
+  // — PHASE LOCK —
+  { id: 'lock_win', title: 'Медвежатник', desc: 'Вскрой все три замка PHASE LOCK', tokens: 30, xp: 40, badge: '⚿', test: (c) => last(c, 'phase_lock') && c.last.won },
+  { id: 'lock_quick', title: 'Чутьё', desc: 'Вскрой замок не более чем за 3 зонда', tokens: 60, xp: 60, test: (c) => last(c, 'phase_lock') && c.last.stats.minProbes !== null && c.last.stats.minProbes <= 3 },
+  { id: 'lock_precise', title: 'Ювелир', desc: 'Все три замка с точностью до 2°', secret: true, tokens: 120, xp: 120, badge: '✺', test: (c) => last(c, 'phase_lock') && c.last.stats.precise >= 3 },
+  // — VOID DRIFT —
+  { id: 'drift_30', title: 'Дрейфующий', desc: 'Продержись 30 секунд в VOID DRIFT', tokens: 30, xp: 30, test: (c) => last(c, 'void_drift') && c.last.stats.seconds >= 30 },
+  { id: 'drift_graze', title: 'По краю', desc: '20 близких пролётов за один полёт', tokens: 50, xp: 50, test: (c) => last(c, 'void_drift') && c.last.stats.graze >= 20 },
+  { id: 'drift_90', title: 'Пустота не страшна', desc: 'Продержись 90 секунд в VOID DRIFT', secret: true, tokens: 120, xp: 120, badge: '☄', test: (c) => last(c, 'void_drift') && c.last.stats.seconds >= 90 },
+  // — CHAIN BLAST —
+  { id: 'chain_win', title: 'Цепная реакция', desc: 'Пройди CHAIN BLAST', tokens: 30, xp: 40, badge: '✸', test: (c) => last(c, 'chain_blast') && c.last.won },
+  { id: 'chain_big', title: 'Взрывная волна', desc: 'Подорви 15 узлов за один уровень', tokens: 50, xp: 50, test: (c) => last(c, 'chain_blast') && c.last.stats.bestChain >= 15 },
+  { id: 'chain_perfect', title: 'Идеальный расчёт', desc: 'Оптимальная цепь на всех трёх уровнях', secret: true, tokens: 150, xp: 150, badge: '⌖', test: (c) => last(c, 'chain_blast') && c.last.stats.perfectLevels >= 3 },
   // — levels —
   { id: 'level_10', title: 'Уровень 10', desc: 'Достигни 10 уровня', tokens: 50, xp: 0, test: (c) => c.player.level >= 10 },
   { id: 'level_25', title: 'Уровень 25', desc: 'Достигни 25 уровня', tokens: 100, xp: 0, test: (c) => c.player.level >= 25 },
@@ -60,8 +76,8 @@ const DEFS = [
   // — meta —
   { id: 'streak_3', title: 'Три дня подряд', desc: 'Забери ежедневную награду 3 дня подряд', tokens: 30, xp: 30, test: (c) => c.streak >= 3 },
   { id: 'streak_7', title: 'Неделя без пропусков', desc: 'Забери ежедневную награду 7 дней подряд', tokens: 100, xp: 100, badge: '❖', test: (c) => c.streak >= 7 },
-  { id: 'all_games', title: 'Исследователь', desc: 'Сыграй во все пять игр', tokens: 50, xp: 50, test: (c) => ALL.every((g) => c.byGame[g] && Number(c.byGame[g].plays) > 0) },
-  { id: 'allrounder', title: 'Универсал', desc: 'Выиграй во всех пяти играх', secret: true, tokens: 150, xp: 150, badge: '✷', test: (c) => ALL.every((g) => wins(c, g) > 0) },
+  { id: 'all_games', title: 'Исследователь', desc: 'Сыграй во все игры', tokens: 50, xp: 50, test: (c) => ALL.every((g) => c.byGame[g] && Number(c.byGame[g].plays) > 0) },
+  { id: 'allrounder', title: 'Универсал', desc: 'Выиграй во всех играх', secret: true, tokens: 150, xp: 150, badge: '✷', test: (c) => ALL.every((g) => wins(c, g) > 0) },
   { id: 'friend_1', title: 'Не один', desc: 'Добавь первого друга', tokens: 20, xp: 20, test: (c) => c.friends >= 1 },
   { id: 'missions_10', title: 'Исполнитель', desc: 'Забери награды за 10 миссий', tokens: 60, xp: 60, test: (c) => c.missionsClaimed >= 10 },
   { id: 'collector', title: 'Коллекционер', desc: 'Получи 5 косметических предметов', tokens: 40, xp: 40, test: (c) => c.owned >= 5 },

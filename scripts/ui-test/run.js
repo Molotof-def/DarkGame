@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await page.goto(URL);
   await page.waitForSelector('.gcard');
-  ok((await page.locator('.gcard').count()) === 5, 'home shows 5 game cards');
+  ok((await page.locator('.gcard').count()) === 9, 'home shows 9 game cards');
   ok(/УРОВЕНЬ 1/.test(await page.locator('.hero').innerText()), 'hero shows level');
   await page.screenshot({ path: shots + '/01-home.png' });
 
@@ -36,6 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.locator('.gcard', { hasText: name }).click();
     await page.waitForSelector('.howto .btn');
     await page.locator('.howto .btn', { hasText: 'Начать' }).click();
+    await sleep(2600); // 3-2-1 countdown
   };
   const waitResult = async (to = 60000) => { await page.waitForSelector('.rcard', { timeout: to }); return page.locator('.rcard').innerText(); };
   const closeResult = async () => { await page.locator('.rcard .btn', { hasText: 'К играм' }).click(); await page.waitForSelector('.gcard'); };
@@ -107,6 +108,60 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   txt = await waitResult(5000);
   ok(/EXP/.test(txt), 'runner: crash → claim accepted → result screen');
   await page.screenshot({ path: shots + '/09-runner-result.png' });
+  await closeResult();
+
+
+  // ── PULSE ECHO ──
+  await openGame('PULSE ECHO');
+  await page.screenshot({ path: shots + '/15-pulse.png' });
+  const p0 = Date.now(); let pi = 0;
+  while (Date.now() - p0 < 60000 && !(await page.locator('.rcard').count())) { await page.keyboard.press('dfjk'[pi++ % 4]); await sleep(260); }
+  txt = await waitResult(8000);
+  ok(/EXP/.test(txt), 'pulse echo: song finishes, taps judged by the server');
+  await closeResult();
+
+  // ── PHASE LOCK ──
+  await openGame('PHASE LOCK');
+  const lsess = (await debug()).sessions.filter((x) => x.game === 'phase_lock').pop();
+  await page.locator('input.slider').fill(String((lsess.state.secrets[0] + 50) % 360));
+  await page.locator('.btn', { hasText: 'ЗОНД' }).click(); await sleep(500);
+  ok(/сигнал \d+%/.test(await page.locator('.dialwrap').innerText()), 'phase lock: probe returns a signal reading');
+  await page.screenshot({ path: shots + '/16-lock.png' });
+  for (let i = 0; i < 3; i++) {
+    await page.locator('input.slider').fill(String(lsess.state.secrets[i]));
+    await page.locator('.btn', { hasText: 'ЗАМКНУТЬ' }).click(); await sleep(900);
+  }
+  txt = await waitResult(8000);
+  ok(/ПОБЕДА/.test(txt), 'phase lock: three locks cracked → victory');
+  await closeResult();
+
+  // ── CHAIN BLAST ──
+  await openGame('CHAIN BLAST');
+  const csess = (await debug()).sessions.filter((x) => x.game === 'chain_blast').pop();
+  const Gm = require('../../server/lib/games');
+  await page.screenshot({ path: shots + '/17-chain.png' });
+  for (let i = 0; i < csess.state.levels.length; i++) {
+    const lv = csess.state.levels[i];
+    let best = null, bs = -1;
+    for (let a = 0; a < lv.nodes.length; a++) for (let b = a + 1; b < lv.nodes.length; b++) { const n = Gm.chainReach(lv.nodes, [a, b]).size; if (n > bs) { bs = n; best = [a, b]; } }
+    const cv = page.locator('.game canvas'); const bb = await cv.boundingBox();
+    const size = Math.min(bb.width, bb.height) - 20, ox = (bb.width - size) / 2, oy = (bb.height - size) / 2;
+    for (const idx of best) { await page.mouse.click(bb.x + ox + lv.nodes[idx].x * size, bb.y + oy + lv.nodes[idx].y * size); await sleep(150); }
+    await page.locator('.btn', { hasText: 'ВЗОРВАТЬ' }).click();
+    await sleep(800); if (i === 0) await page.screenshot({ path: shots + '/18-chain-boom.png' });
+    if (i + 1 < csess.state.levels.length) await page.waitForFunction((n) => document.querySelector('.game-top .gt span').textContent.includes('Уровень ' + n), i + 2, { timeout: 15000 });
+  }
+  txt = await waitResult(15000);
+  ok(/ПОБЕДА/.test(txt), 'chain blast: optimal chains on 3 levels → victory');
+  await closeResult();
+
+  // ── VOID DRIFT ──
+  await openGame('VOID DRIFT');
+  await page.screenshot({ path: shots + '/19-drift.png' });
+  const d0 = Date.now(); let di = 0;
+  while (Date.now() - d0 < 80000 && !(await page.locator('.rcard').count())) { await page.keyboard.press(di++ % 2 ? 'ArrowLeft' : 'ArrowRight'); await sleep(300); }
+  txt = await waitResult(8000);
+  ok(/EXP/.test(txt), 'void drift: crash → claim accepted → result screen');
   await closeResult();
 
   // ── progression visible ──

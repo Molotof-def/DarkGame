@@ -25,7 +25,7 @@ export function mount(ctx) {
   const s = {
     lane: 1, x: 1, dist: 0, coins: 0, combo: 1, chain: 0, lastCoinAt: -99, maxCombo: 1, comboPoints: 0,
     shield: false, obs: [], pick: [], nextObs: 60, nextCoin: 30, nextShield: 220, t: 0, over: false, paused: false,
-    flash: 0, floaters: [], startedAt: 0, active: 0,
+    flash: 0, floaters: [], startedAt: 0, active: 0, shake: 0, parts: [],
   };
   const speed = () => Math.min(28, 12 + s.t * 0.22);
 
@@ -90,7 +90,7 @@ export function mount(ctx) {
   }
 
   function hit() {
-    if (s.shield) { s.shield = false; s.flash = 1; floater('ЩИТ', '#22e5ff'); haptic('warning'); return false; }
+    if (s.shield) { s.shield = false; s.flash = 1; s.shake = 1; floater('ЩИТ', '#22e5ff'); haptic('warning'); return false; }
     return true;
   }
   function floater(text, color) { s.floaters.push({ text, color, life: 1 }); }
@@ -117,7 +117,7 @@ export function mount(ctx) {
           p.got = true;
           if (p.type === 'shield') { s.shield = true; floater('+ЩИТ', '#9d4dff'); haptic('medium'); }
           else {
-            s.coins++;
+            s.coins++; for (let i = 0; i < 8; i++) s.parts.push({ x: W / 2 + (s.lane - 1) * W * 0.18, y: H * 0.8, vx: (Math.random() - 0.5) * 5, vy: -Math.random() * 5, life: 1 });
             if (s.t - s.lastCoinAt <= 1.8) s.chain++; else s.chain = 0;
             s.lastCoinAt = s.t;
             s.combo = Math.min(8, 1 + Math.floor(s.chain / 2));
@@ -142,6 +142,7 @@ export function mount(ctx) {
 
   function draw(now) {
     g.clearRect(0, 0, W, H);
+    g.save(); if (s.shake > 0) { g.translate((Math.random() - 0.5) * 14 * s.shake, (Math.random() - 0.5) * 14 * s.shake); s.shake = Math.max(0, s.shake - 0.06); }
     const sky = g.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, '#0a0614'); sky.addColorStop(0.2, '#16082e'); sky.addColorStop(1, '#05050a');
     g.fillStyle = sky; g.fillRect(0, 0, W, H);
@@ -217,6 +218,12 @@ export function mount(ctx) {
     g.font = '800 22px Manrope, sans-serif'; g.textAlign = 'center';
     for (const f of s.floaters) { g.fillStyle = f.color; g.globalAlpha = f.life; g.fillText(f.text, W / 2, H * 0.62 - (1 - f.life) * 60); f.life -= 0.025; }
     g.globalAlpha = 1; s.floaters = s.floaters.filter((f) => f.life > 0);
+    for (const p of s.parts) { p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life -= 0.035; g.globalAlpha = Math.max(0, p.life); g.fillStyle = '#ffc94d'; g.fillRect(p.x, p.y, 4, 4); }
+    g.globalAlpha = 1; s.parts = s.parts.filter((p) => p.life > 0);
+    // speed streaks
+    g.strokeStyle = 'rgba(34,229,255,.18)'; g.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) { const sx = ((i * 97 + s.dist * 7) % W), sy = (i * 61 + s.dist * 18) % (H * 0.7) + H * 0.2; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx, sy + 16 + speed()); g.stroke(); }
+    g.restore();
     if (s.paused && !s.over) {
       g.fillStyle = 'rgba(5,5,10,.7)'; g.fillRect(0, 0, W, H);
       g.fillStyle = '#fff'; g.font = '800 26px Manrope'; g.fillText('ПАУЗА — коснись, чтобы продолжить', W / 2, H / 2);
@@ -226,7 +233,7 @@ export function mount(ctx) {
 
   async function gameOver() {
     if (s.over) return;
-    s.over = true;
+    s.over = true; s.shake = 1;
     haptic('error');
     ctx.setScore(score());
     try {

@@ -91,6 +91,27 @@ router.post('/:id/action', perUser(120), ah(async (req, res) => {
         if (b.type !== 'submit') return { reject: 'bad_action' };
         return G.runnerSubmit(s.state, b.claim, elapsed);
       }
+      case 'pulse_echo': {
+        if (b.type !== 'submit') return { reject: 'bad_action' };
+        return G.pulseSubmit(s.state, b.taps, elapsed);
+      }
+      case 'void_drift': {
+        if (b.type !== 'submit') return { reject: 'bad_action' };
+        return G.driftSubmit(s.state, b.claim, elapsed);
+      }
+      case 'chain_blast': {
+        if (b.type !== 'submit') return { reject: 'bad_action' };
+        return G.chainSubmit(s.state, b.picks, elapsed);
+      }
+      case 'phase_lock': {
+        const out = G.lockAction(s.state, b, elapsed);
+        if (out.error) return { json: { error: out.error }, status: 400 };
+        if (!out.done) {
+          await c.query('UPDATE game_sessions SET state=$2::jsonb WHERE id=$1', [s.id, JSON.stringify(out.state)]);
+          return { json: out.out };
+        }
+        return { result: out.result, extra: { done: true, reveal: out.reveal } };
+      }
       default: return { reject: 'bad_game' };
     }
   });

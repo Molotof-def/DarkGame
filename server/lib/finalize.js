@@ -40,12 +40,10 @@ async function dailyStreak(c, userId) {
 }
 
 async function achievementContext(c, userId, player, last) {
-  const [pg, fr, mc, inv] = await Promise.all([
-    c.query('SELECT game,plays,wins,best_score FROM player_games WHERE telegram_id=$1', [userId]),
-    c.query('SELECT COUNT(*)::int n FROM friends WHERE telegram_id=$1', [userId]),
-    c.query('SELECT COUNT(*)::int n FROM mission_progress WHERE telegram_id=$1 AND claimed_at IS NOT NULL', [userId]),
-    c.query('SELECT COUNT(*)::int n FROM inventory WHERE telegram_id=$1', [userId]),
-  ]);
+  const pg = await c.query('SELECT game,plays,wins,best_score FROM player_games WHERE telegram_id=$1', [userId]);
+  const fr = await c.query('SELECT COUNT(*)::int n FROM friends WHERE telegram_id=$1', [userId]);
+  const mc = await c.query('SELECT COUNT(*)::int n FROM mission_progress WHERE telegram_id=$1 AND claimed_at IS NOT NULL', [userId]);
+  const inv = await c.query('SELECT COUNT(*)::int n FROM inventory WHERE telegram_id=$1', [userId]);
   const byGame = {};
   let totalGames = 0, totalWins = 0;
   for (const r of pg.rows) {
@@ -93,10 +91,10 @@ async function finalizeMatch(c, { userId, session, result, now = new Date() }) {
   const prev = (await c.query('SELECT best_score FROM player_games WHERE telegram_id=$1 AND game=$2', [userId, game])).rows[0];
   await c.query(
     `INSERT INTO player_games(telegram_id,game,plays,wins,best_score,total_score,last_played)
-     VALUES($1,$2,1,$3,$4,$4,NOW())
-     ON CONFLICT(telegram_id,game) DO UPDATE SET plays=player_games.plays+1, wins=player_games.wins+$3,
-       best_score=GREATEST(player_games.best_score,$4), total_score=player_games.total_score+$4, last_played=NOW()`,
-    [userId, game, result.won ? 1 : 0, result.score]);
+     VALUES($1,$2,1,$3::int,$4::int,$5::bigint,NOW())
+     ON CONFLICT(telegram_id,game) DO UPDATE SET plays=player_games.plays+1, wins=player_games.wins+$3::int,
+       best_score=GREATEST(player_games.best_score,$4::int), total_score=player_games.total_score+$5::bigint, last_played=NOW()`,
+    [userId, game, result.won ? 1 : 0, result.score, result.score]);
   const personalBest = !prev || result.score > prev.best_score;
 
   await c.query(

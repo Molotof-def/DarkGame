@@ -18,10 +18,10 @@ export async function home(root) {
       h('div', { class: 'stat' }, h('b', { class: 'mono' }, `${me.streak} дн`), h('span', {}, 'Серия'))));
   const list = h('div', { class: 'games' }, skeletons(3));
   root.append(hero,
-    h('h3', {}, 'Выбери испытание'), list);
+    h('h3', {}, 'Выбери испытание · 9 игр'), list);
   let stats = null;
   try { stats = await api.get('/stats'); } catch (_) { /* cards still work */ }
-  list.replaceChildren(...['neon_runner', 'cipher_zero', 'rift_navigator', 'reactor_core', 'signal_weaver'].map((id, i) => {
+  list.replaceChildren(...Object.keys(GAME_META).map((id, i) => {
     const m = GAME_META[id];
     const gs = stats && stats.byGame.find((x) => x.game === id);
     return h('button', { class: 'gcard', style: { '--gc': m.color, '--gbg': `radial-gradient(120% 120% at 100% 0%, ${m.color}33, transparent 60%), linear-gradient(180deg,#14141d,#0b0b11)`, animationDelay: i * 60 + 'ms' }, onclick: () => playGame(id, { onExit: refreshMe }) },
@@ -36,4 +36,8 @@ const taglines = {
   rift_navigator: 'Три лабиринта в тумане разлома.',
   reactor_core: 'Поймай ядро в идеальный момент.',
   signal_weaver: 'Поверни узлы и верни энергию.',
+  pulse_echo: 'Ритм-игра: лови удары в такт.',
+  phase_lock: 'Вскрой замок по сигналу «тепло-холодно».',
+  void_drift: 'Дрейфуй сквозь метеоры и лови энергию.',
+  chain_blast: 'Подожги два узла — получи цепную реакцию.',
 };

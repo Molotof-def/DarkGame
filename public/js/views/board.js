@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { state } from '../state.js';
 import { showPlayer } from './profile.js';
 
-const GAMES = [['', 'Все игры'], ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER']];
+const GAMES = [['', 'Все игры'], ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER'], ['pulse_echo', 'PULSE ECHO'], ['phase_lock', 'PHASE LOCK'], ['void_drift', 'VOID DRIFT'], ['chain_blast', 'CHAIN BLAST']];
 const SCOPES = [['global', 'Глобальный'], ['weekly', 'Недельный'], ['friends', 'Друзья']];
 
 export async function board(root) {

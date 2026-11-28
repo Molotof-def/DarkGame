@@ -20,7 +20,7 @@ export function mount(ctx) {
   }
   const ro = new ResizeObserver(resize); resize(); ro.observe(canvas);
 
-  const s = { i: 0, lives: ctx.config.lives, streak: 0, score: 0, taps: [], start: 0, phase: 'wait', until: 0, msg: '', msgColor: '#fff', msgT: 0, hits: 0, perfect: 0, paused: false, lockAngle: null };
+  const s = { i: 0, lives: ctx.config.lives, streak: 0, score: 0, taps: [], start: 0, phase: 'wait', until: 0, msg: '', msgColor: '#fff', msgT: 0, rings: [], hits: 0, perfect: 0, paused: false, lockAngle: null };
   const rd = () => rounds[s.i];
   const angleAt = (t) => rd().start + rd().dir * rd().speed * (t / 1000);
 
@@ -46,6 +46,7 @@ export function mount(ctx) {
     } else {
       s.lives--; s.streak = 0; say('МИМО', '#ff4d6a'); haptic('error');
     }
+    s.rings.push({ a: s.lockAngle, r: 0, life: 1, c: off <= 1 ? '#3dff9a' : '#ff4d6a' });
     ctx.setScore(s.score);
     s.phase = 'lock'; s.until = performance.now() + 450;
     const tt = t;
@@ -95,6 +96,8 @@ export function mount(ctx) {
     const [nx, ny] = pt(ang, R * 1.12);
     g.strokeStyle = '#ff4fa3'; g.shadowColor = '#ff4fa3'; g.shadowBlur = 18; g.lineWidth = 5; g.lineCap = 'round';
     g.beginPath(); g.moveTo(cx, cy); g.lineTo(nx, ny); g.stroke(); g.shadowBlur = 0;
+    for (const rg of s.rings) { rg.r += R * 0.05; rg.life -= 0.035; const [rx, ry] = pt(rg.a, R); g.globalAlpha = Math.max(0, rg.life); g.strokeStyle = rg.c; g.lineWidth = 4; g.beginPath(); g.arc(rx, ry, rg.r, 0, 7); g.stroke(); g.globalAlpha = 1; }
+    s.rings = s.rings.filter((rg) => rg.life > 0);
     // core
     const pulse = 0.5 + 0.5 * Math.sin(now / 200);
     g.fillStyle = `rgba(157,77,255,${0.6 + pulse * 0.3})`; g.shadowColor = '#9d4dff'; g.shadowBlur = 30;

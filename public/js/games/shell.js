@@ -1,5 +1,6 @@
 import { api, tg } from '../api.js';
 import { h, $, icon, toast, haptic, countUp, rankChip, fmt } from '../ui.js';
+import { confetti } from '../fx.js';
 
 export const GAME_META = {
   neon_runner:    { name: 'NEON RUNNER',    color: '#22e5ff', icon: 'runner',  how: 'Свайпай влево и вправо или жми ←/→ (A/D), чтобы менять полосу. Собирай монеты в серию — комбо множит очки. Один удар — и забег окончен, щит спасает один раз.', load: () => import('./runner.js') },
@@ -7,6 +8,10 @@ export const GAME_META = {
   rift_navigator: { name: 'RIFT NAVIGATOR', color: '#3dff9a', icon: 'rift',    how: 'Пройди три лабиринта в тумане разлома от верхнего левого угла до выхода. Двигайся стрелками, WASD, свайпами или кнопками. Чем короче путь и быстрее время — тем больше очков.', load: () => import('./rift.js') },
   reactor_core:   { name: 'REACTOR CORE',   color: '#ff4fa3', icon: 'reactor', how: 'Нажми в момент, когда стрелка проходит через зелёную зону. 12 раундов, 3 жизни. Чем точнее попадание — тем больше очков, серия попаданий усиливает множитель.', load: () => import('./reactor.js') },
   signal_weaver:  { name: 'SIGNAL WEAVER',  color: '#ffc94d', icon: 'weaver',  how: 'Нажимай на узлы, чтобы поворачивать их по часовой стрелке, и соедини источник слева с приёмником справа. Три уровня, чем меньше ходов — тем лучше.', load: () => import('./weaver.js') },
+  pulse_echo:     { name: 'PULSE ECHO',     color: '#d946ef', icon: 'pulse',   how: 'Ноты летят вниз по четырём дорожкам. Нажимай на дорожку (или клавиши D F J K), когда нота касается линии. Чем точнее — тем больше очков; серия точных ударов растит множитель, лишние нажатия снимают очки.', load: () => import('./pulse.js') },
+  phase_lock:     { name: 'PHASE LOCK',     color: '#4da3ff', icon: 'lock',    how: 'Крути диск и жми «ЗОНД» — сервер скажет, насколько ты близко к секретному углу (тепло-холодно). Зондов всего 10. Найди угол и нажми «ЗАМКНУТЬ» (допуск ±8°). Три замка, на каждый по 2 попытки.', load: () => import('./lock.js') },
+  void_drift:     { name: 'VOID DRIFT',     color: '#ff5d5d', icon: 'drift',   how: 'Веди корабль пальцем (или стрелками / WASD) — он движется по инерции. Уворачивайся от метеоров, лови голубую энергию и пролетай впритык к камням ради бонуса. Один удар — конец полёта.', load: () => import('./drift.js') },
+  chain_blast:    { name: 'CHAIN BLAST',    color: '#ff9f1c', icon: 'chain',   how: 'Выбери два узла и взорви их: каждый узел в радиусе взрыва детонирует следом. Подбери пару так, чтобы цепь вышла как можно длиннее. Три уровня, сервер сравнивает твой выбор с оптимальным.', load: () => import('./chain.js') },
 };
 
 let active = null;
@@ -70,7 +75,14 @@ export async function playGame(gameId, { onExit } = {}) {
     const howto = h('div', { class: 'howto' },
       h('div', { class: 'gicon', style: { '--gc': meta.color } }, icon(meta.icon)),
       h('h2', {}, meta.name), h('p', {}, meta.how),
-      h('button', { class: 'btn', onclick: () => { howto.remove(); begin(); } }, icon('play'), 'Начать'));
+      h('button', { class: 'btn', onclick: async () => { howto.remove(); await countdown(); begin(); } }, icon('play'), 'Начать'));
+    const countdown = async () => {
+      for (const n of ['3', '2', '1']) {
+        const el = h('div', { class: 'countdown' }, h('b', {}, n));
+        body.append(el); haptic('light');
+        await new Promise((r) => setTimeout(r, 750)); el.remove();
+      }
+    };
     const stage = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' } });
     body.append(stage, howto);
 
@@ -95,7 +107,7 @@ export async function playGame(gameId, { onExit } = {}) {
     const verdict = r.won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
     const big = h('div', { class: 'big' }, '0');
     const card = h('div', { class: 'rcard' },
-      h('div', { class: 'verdict', style: { color: r.won ? 'var(--green)' : 'var(--muted)' } }, verdict),
+      h('div', { class: 'verdict ' + (r.won ? 'win' : ''), style: { color: r.won ? 'var(--green)' : 'var(--muted)' } }, verdict),
       big,
       r.personalBest ? h('div', { class: 'pill gd' }, 'НОВЫЙ РЕКОРД') : h('div', { class: 'sub' }, 'очков'),
       h('div', { class: 'rgrid' },
@@ -114,6 +126,8 @@ export async function playGame(gameId, { onExit } = {}) {
     screen.append(h('div', { class: 'result' }, card));
     countUp(big, r.score, 1000);
     haptic(r.won ? 'success' : 'warning');
+    if (r.won || r.personalBest) confetti({ count: r.levelUp || r.promoted ? 180 : 110 });
+    if (r.levelUp || r.promoted) setTimeout(() => confetti({ colors: ['#ffc94d', '#fff1b8', '#ff4fa3'], count: 120, y: 0.5 }), 500);
     window.dispatchEvent(new CustomEvent('dg:refresh'));
   }
   function exitSilently() {

@@ -7,6 +7,8 @@ import { board } from './views/board.js';
 import { profile } from './views/profile.js';
 import { admin } from './views/admin.js';
 import { openNotifications } from './views/notifications.js';
+import { initGlobalFx } from './fx.js';
+initGlobalFx();
 
 if (tg) {
   try {
@@ -30,9 +32,12 @@ function drawNav() {
 async function go(tab) {
   state.tab = tab;
   drawNav();
+  view.classList.add('leaving');
+  await new Promise((r) => setTimeout(r, 110));
   const token = ++renderToken;
   const holder = h('div', { class: 'page' });
   view.replaceChildren(holder);
+  view.classList.remove('leaving');
   window.scrollTo({ top: 0 });
   try { await VIEWS[tab](holder); }
   catch (e) { if (token === renderToken) holder.replaceChildren(h('div', { class: 'empty' }, e.message || 'Ошибка загрузки')); }

@@ -44,6 +44,10 @@ const TARGETS = {
   rift_navigator: 1700,
   reactor_core: 1800,
   signal_weaver: 1500,
+  pulse_echo: 2800,
+  phase_lock: 2200,
+  void_drift: 2500,
+  chain_blast: 1800,
 };
 const DAILY_TOKEN_CAP = 400; // max DarkToken a player can earn from matches per UTC day
 

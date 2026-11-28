@@ -17,6 +17,10 @@ const GAMES = {
   rift_navigator: { id: 'rift_navigator', name: 'RIFT NAVIGATOR', tagline: 'Три лабиринта в тумане разлома.',    icon: 'rift',    minMs: 8000 },
   reactor_core:   { id: 'reactor_core',   name: 'REACTOR CORE',   tagline: 'Поймай ядро в идеальный момент.',    icon: 'reactor', minMs: 8000 },
   signal_weaver:  { id: 'signal_weaver',  name: 'SIGNAL WEAVER',  tagline: 'Поверни узлы и верни энергию.',      icon: 'weaver',  minMs: 6000 },
+  pulse_echo:     { id: 'pulse_echo',     name: 'PULSE ECHO',     tagline: 'Ритм-игра: лови удары в такт.',      icon: 'pulse',   minMs: 8000 },
+  phase_lock:     { id: 'phase_lock',     name: 'PHASE LOCK',     tagline: 'Вскрой замок по сигналу «тепло-холодно».', icon: 'lock', minMs: 3000 },
+  void_drift:     { id: 'void_drift',     name: 'VOID DRIFT',     tagline: 'Дрейфуй сквозь метеоры и лови энергию.', icon: 'drift', minMs: 5000 },
+  chain_blast:    { id: 'chain_blast',    name: 'CHAIN BLAST',    tagline: 'Подожги два узла — получи цепную реакцию.', icon: 'chain', minMs: 3000 },
 };
 const GAME_IDS = Object.keys(GAMES);
 const SESSION_TTL_MS = 30 * 60 * 1000;
@@ -371,6 +375,164 @@ function runnerSubmit(state, claim, elapsedMs) {
   return { result: { score, won: score >= 1500, stats: { distance: c.distance, coins: c.coins, maxCombo: c.maxCombo, seconds: Math.round(dur) } } };
 }
 
+
+// ───────────────────────── PULSE ECHO (rhythm) ─────────────────────────
+const PULSE_BEATS = 28, PULSE_LEAD = 2200, PULSE_LANES = 4;
+const PULSE_WINDOWS = [[45, 100, 'perfect'], [90, 70, 'great'], [140, 40, 'good'], [180, 15, 'ok']];
+function pulseCreate(seed = crypto.randomUUID()) {
+  const r = rng('pulse:' + seed);
+  const beats = [];
+  let t = PULSE_LEAD;
+  for (let i = 0; i < PULSE_BEATS; i++) {
+    const beat = 60000 / (88 + (i / (PULSE_BEATS - 1)) * 52);
+    t += r() < 0.28 ? beat / 2 : beat;
+    beats.push({ t: Math.round(t), lane: randInt(r, PULSE_LANES) });
+  }
+  return { state: { beats }, config: { beats, lanes: PULSE_LANES, leadMs: PULSE_LEAD, travelMs: 1200 } };
+}
+function pulseSubmit(state, taps, elapsedMs) {
+  if (!Array.isArray(taps) || taps.length > 400) return { reject: 'Неверный формат' };
+  const last = state.beats[state.beats.length - 1].t;
+  const perLane = {};
+  let prevT = -1;
+  for (const tp of taps) {
+    if (!tp || !Number.isInteger(tp.l) || tp.l < 0 || tp.l >= PULSE_LANES || !Number.isFinite(tp.t) || tp.t < 0 || tp.t > last + 2000) return { reject: 'Неверные нажатия' };
+    if (tp.t < prevT) return { reject: 'Нажатия не по порядку' };
+    prevT = tp.t;
+    if (perLane[tp.l] !== undefined && tp.t - perLane[tp.l] < 45) return { reject: 'Слишком частые нажатия' };
+    perLane[tp.l] = tp.t;
+  }
+  if (elapsedMs < last * 0.85) return { reject: 'Время не совпадает' };
+  const used = new Array(taps.length).fill(false);
+  const cnt = { perfect: 0, great: 0, good: 0, ok: 0 };
+  let score = 0, combo = 0, maxCombo = 0, misses = 0;
+  for (const b of state.beats) {
+    let bi = -1, be = 1e9;
+    for (let i = 0; i < taps.length; i++) {
+      if (used[i] || taps[i].l !== b.lane) continue;
+      const e = Math.abs(taps[i].t - b.t);
+      if (e < be) { be = e; bi = i; }
+    }
+    const w = bi >= 0 ? PULSE_WINDOWS.find(([lim]) => be <= lim) : null;
+    if (!w) { misses++; combo = 0; continue; }
+    used[bi] = true; cnt[w[2]]++;
+    combo++; maxCombo = Math.max(maxCombo, combo);
+    score += Math.round(w[1] * (1 + Math.min(combo, 20) * 0.05));
+  }
+  const strays = used.filter((u) => !u).length;
+  score = Math.max(0, score - strays * 20);
+  const hits = PULSE_BEATS - misses;
+  return { result: { score, won: hits >= 20, stats: { ...cnt, misses, maxCombo, strays, accuracy: +(hits / PULSE_BEATS).toFixed(3), fullCombo: misses === 0 } } };
+}
+
+// ───────────────────────── PHASE LOCK (hot/cold, server-authoritative) ─────────────────────────
+const LOCKS = 3, LOCK_PROBES = 10, LOCK_TOL = 8, LOCK_TRIES = 2;
+const circ = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+function lockCreate(random = crypto.randomInt) {
+  const secrets = [];
+  while (secrets.length < LOCKS) {
+    const a = random(0, 360);
+    if (secrets.every((x) => circ(x, a) > 40)) secrets.push(a);
+  }
+  return {
+    state: { secrets, idx: 0, probes: 0, misses: 0, score: 0, cracked: 0, precise: 0, minProbes: 99 },
+    config: { locks: LOCKS, probes: LOCK_PROBES, tolerance: LOCK_TOL, tries: LOCK_TRIES },
+  };
+}
+function lockAction(state, a, elapsedMs) {
+  if (!a || !Number.isInteger(a.angle) || a.angle < 0 || a.angle > 359) return { error: 'Неверный угол' };
+  const secret = state.secrets[state.idx];
+  const dist = circ(a.angle, secret);
+  const strength = Math.round(100 * Math.max(0, 1 - dist / 120));
+  const st = { ...state };
+  if (a.type === 'probe') {
+    if (st.probes >= LOCK_PROBES) return { error: 'Зонды закончились — пробуй замкнуть' };
+    st.probes++;
+    return { state: st, out: { done: false, signal: strength, probesLeft: LOCK_PROBES - st.probes } };
+  }
+  if (a.type !== 'lock') return { error: 'Неизвестное действие' };
+  if (dist <= LOCK_TOL) {
+    st.score += 400 + (LOCK_PROBES - st.probes) * 40 + (dist <= 2 ? 100 : 0);
+    st.cracked++; if (dist <= 2) st.precise++;
+    st.minProbes = Math.min(st.minProbes, st.probes);
+    st.idx++; st.probes = 0; st.misses = 0;
+    if (st.idx >= LOCKS) return finishLock(st, true, elapsedMs);
+    return { state: st, out: { done: false, lock: 'ok', idx: st.idx, score: st.score, dist } };
+  }
+  st.misses++;
+  if (st.misses >= LOCK_TRIES) return finishLock(st, false, elapsedMs);
+  return { state: st, out: { done: false, lock: 'miss', misses: st.misses, signal: strength } };
+}
+function finishLock(st, won, elapsedMs) {
+  const sec = elapsedMs / 1000;
+  const score = st.score + (won ? Math.min(300, Math.round(Math.max(0, 150 - sec) * 2)) : 0);
+  return { state: st, done: true, result: { score, won, stats: { cracked: st.cracked, precise: st.precise, minProbes: st.minProbes === 99 ? null : st.minProbes, seconds: Math.round(sec) } }, reveal: st.secrets };
+}
+
+// ───────────────────────── VOID DRIFT (client sim, capped) ─────────────────────────
+function driftCreate(seed = crypto.randomUUID()) { return { state: { seed }, config: { seed } }; }
+function driftSubmit(state, claim, elapsedMs) {
+  const c = claim || {};
+  for (const k of ['durationMs', 'orbs', 'graze']) if (!Number.isInteger(c[k]) || c[k] < 0 || c[k] > 10_000_000) return { reject: 'Неверные данные полёта' };
+  const dur = c.durationMs / 1000;
+  if (dur < 4) return { reject: 'Полёт слишком короткий' };
+  if (c.durationMs > elapsedMs + 2000) return { reject: 'Время не совпадает' };
+  if (c.orbs > 1.5 * dur + 2) return { reject: 'Слишком много энергии' };
+  if (c.graze > 3 * dur + 3) return { reject: 'Слишком много near-miss' };
+  const score = Math.floor(dur * 25) + c.orbs * 40 + c.graze * 8;
+  return { result: { score, won: score >= 1200, stats: { seconds: Math.round(dur), orbs: c.orbs, graze: c.graze } } };
+}
+
+// ───────────────────────── CHAIN BLAST (server-verified puzzle) ─────────────────────────
+const CHAIN_LEVELS = [14, 18, 22];
+function chainReach(nodes, starts) {
+  const hit = new Set(starts);
+  const q = starts.slice();
+  while (q.length) {
+    const i = q.shift();
+    for (let j = 0; j < nodes.length; j++) {
+      if (hit.has(j)) continue;
+      if (Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y) <= nodes[i].r) { hit.add(j); q.push(j); }
+    }
+  }
+  return hit;
+}
+function chainLevel(n, r) {
+  const nodes = [];
+  let guard = 0;
+  while (nodes.length < n && guard++ < 5000) {
+    const x = 0.06 + r() * 0.88, y = 0.06 + r() * 0.88;
+    if (nodes.every((p) => Math.hypot(p.x - x, p.y - y) > 0.075)) nodes.push({ x: +x.toFixed(3), y: +y.toFixed(3), r: +(0.14 + r() * 0.1).toFixed(3) });
+  }
+  let best = 0;
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) best = Math.max(best, chainReach(nodes, [i, j]).size);
+  return { nodes, optimal: best };
+}
+function chainCreate(seed = crypto.randomUUID()) {
+  const r = rng('chain:' + seed);
+  const levels = CHAIN_LEVELS.map((n) => {
+    let lv = chainLevel(n, r);
+    for (let i = 0; i < 40 && !(lv.optimal >= n * 0.45 && lv.optimal <= n * 0.85); i++) lv = chainLevel(n, r);
+    return lv;
+  });
+  return { state: { levels }, config: { picks: 2, levels: levels.map((l) => ({ nodes: l.nodes })) } };
+}
+function chainSubmit(state, picks, elapsedMs) {
+  if (!Array.isArray(picks) || picks.length !== state.levels.length) return { reject: 'Неверный формат' };
+  let score = 0, minEff = 1, perfect = 0, bestChain = 0, total = 0;
+  for (let i = 0; i < state.levels.length; i++) {
+    const lv = state.levels[i], p = picks[i];
+    if (!Array.isArray(p) || p.length !== 2 || !p.every((x) => Number.isInteger(x) && x >= 0 && x < lv.nodes.length) || p[0] === p[1]) return { reject: 'Неверный выбор узлов' };
+    const chain = chainReach(lv.nodes, p).size;
+    const eff = chain / lv.optimal;
+    score += Math.round(400 * eff * eff) + chain * 12;
+    minEff = Math.min(minEff, eff); if (chain === lv.optimal) perfect++;
+    bestChain = Math.max(bestChain, chain); total += chain;
+  }
+  if (elapsedMs < 3000) return { reject: 'Слишком быстро для человека' };
+  return { result: { score, won: minEff >= 0.6, stats: { perfectLevels: perfect, bestChain, totalChain: total, minEfficiency: +minEff.toFixed(3), seconds: Math.round(elapsedMs / 1000) } } };
+}
+
 // ───────────────────────── dispatch ─────────────────────────
 function createGame(game, opts = {}) {
   switch (game) {
@@ -379,6 +541,10 @@ function createGame(game, opts = {}) {
     case 'signal_weaver': return weaverCreate(opts.seed);
     case 'reactor_core': return reactorCreate(opts.seed);
     case 'neon_runner': return runnerCreate(opts.seed);
+    case 'pulse_echo': return pulseCreate(opts.seed);
+    case 'phase_lock': return lockCreate(opts.random);
+    case 'void_drift': return driftCreate(opts.seed);
+    case 'chain_blast': return chainCreate(opts.seed);
     default: throw new Error('unknown game');
   }
 }
@@ -386,5 +552,5 @@ function createGame(game, opts = {}) {
 module.exports = {
   GAMES, GAME_IDS, SESSION_TTL_MS, createGame,
   cipherGuess, cipherScore, riftSubmit, mazeGenerate, mazeShortest, weaverSubmit, weaverSinkPowered, weaverPower,
-  reactorSubmit, reactorOffset, runnerSubmit, rotMask, TILE_BASE, DIRS, REACTOR_LIVES,
+  reactorSubmit, reactorOffset, runnerSubmit, pulseSubmit, lockAction, driftSubmit, chainSubmit, chainReach, circ, rotMask, TILE_BASE, DIRS, REACTOR_LIVES,
 };

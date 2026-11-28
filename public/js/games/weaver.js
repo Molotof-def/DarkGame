@@ -26,8 +26,8 @@ export function mount(ctx) {
   const t0 = performance.now();
   const grid = h('div', { class: 'wgrid' });
   const hud = h('div', { class: 'hudrow' }, h('span', {}, ''), h('span', {}, ''));
-  const src = h('div', { class: 'wmark' }, '▶ ВХОД');
-  const dst = h('div', { class: 'wmark' }, 'ВЫХОД ▶');
+  const src = h('div', { class: 'wmark' }, '▶');
+  const dst = h('div', { class: 'wmark' }, '◉');
   const holder = h('div', { class: 'wrap-w' }, grid);
   const wrap = h('div', { class: 'wv' }, holder);
   ctx.root.append(wrap, hud);

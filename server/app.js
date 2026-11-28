@@ -6,7 +6,7 @@ const rateLimit = require('express-rate-limit');
 const { pool } = require('./db');
 const { authenticate, loadPlayer, requireAdmin } = require('./auth');
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 function createApp() {
   const app = express();
@@ -68,9 +68,11 @@ function createApp() {
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     const status = err.status && err.status < 600 ? err.status : 500;
-    if (status >= 500) console.error(err);
+    if (status >= 500) console.error(`[${_req.method} ${_req.originalUrl}]`, err.code || '', err.message, err.stack);
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
-    res.status(status).json({ error: status >= 500 ? 'Внутренняя ошибка сервера' : err.message });
+    const body = { error: status >= 500 ? 'Внутренняя ошибка сервера' : err.message };
+    if (status >= 500 && process.env.DEBUG_ERRORS === '1') body.detail = `${err.code || ''} ${err.message}`.trim();
+    res.status(status).json(body);
   });
   return app;
 }

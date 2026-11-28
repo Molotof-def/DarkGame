@@ -11,6 +11,10 @@ const DAILY_POOL = [
   { id: 'd_cipher', title: 'Взлом дня', desc: 'Взломай CIPHER ZERO', metric: 'wins_cipher_zero', agg: 'sum', target: 1, tokens: 30, xp: 40 },
   { id: 'd_rift', title: 'Через разлом', desc: 'Пройди RIFT NAVIGATOR', metric: 'wins_rift_navigator', agg: 'sum', target: 1, tokens: 30, xp: 40 },
   { id: 'd_reactor', title: 'Точность', desc: 'Сделай 5 идеальных попаданий в REACTOR CORE', metric: 'perfect_hits', agg: 'sum', target: 5, tokens: 30, xp: 40 },
+  { id: 'd_pulse', title: 'Ритм дня', desc: 'Пройди PULSE ECHO', metric: 'wins_pulse_echo', agg: 'sum', target: 1, tokens: 30, xp: 40 },
+  { id: 'd_lock', title: 'Тихий взлом', desc: 'Вскрой PHASE LOCK', metric: 'wins_phase_lock', agg: 'sum', target: 1, tokens: 30, xp: 40 },
+  { id: 'd_drift', title: 'В пустоте', desc: 'Сыграй 2 раза в VOID DRIFT', metric: 'plays_void_drift', agg: 'sum', target: 2, tokens: 25, xp: 35 },
+  { id: 'd_chain', title: 'Детонатор', desc: 'Пройди CHAIN BLAST', metric: 'wins_chain_blast', agg: 'sum', target: 1, tokens: 30, xp: 40 },
   { id: 'd_weaver', title: 'Энергия вернулась', desc: 'Реши SIGNAL WEAVER', metric: 'wins_signal_weaver', agg: 'sum', target: 1, tokens: 30, xp: 40 },
 ];
 const WEEKLY = [
