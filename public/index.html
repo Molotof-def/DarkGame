@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#07070b">
+<title>DARKGAMES</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2307070b'/%3E%3Cpath d='M9 8h8a8 8 0 010 16H9z' fill='none' stroke='%239d4dff' stroke-width='3'/%3E%3C/svg%3E">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div class="bg-glow" aria-hidden="true"><i></i><i></i></div>
+<div id="app" class="app">
+  <aside class="rail">
+    <div class="brand"><span class="logo">D</span><div><b>DARKGAMES</b><small>PLAY · COMPETE · EVOLVE</small></div></div>
+    <nav id="nav" class="nav" aria-label="Разделы"></nav>
+    <div class="rail-foot mono">v0.2.0</div>
+  </aside>
+  <div class="col">
+    <header class="top">
+      <div class="brand brand-m"><span class="logo">D</span><b>DARKGAMES</b></div>
+      <div class="top-r">
+        <button id="bell" class="icon-btn" aria-label="Уведомления"><svg viewBox="0 0 24 24"><path d="M6 17h12l-1.5-2V10a4.5 4.5 0 00-9 0v5zM10 20a2 2 0 004 0"/></svg><i id="bellDot" class="dot hidden"></i></button>
+        <div class="wallet" title="DarkToken"><svg viewBox="0 0 24 24"><path d="M12 3l8 9-8 9-8-9z"/></svg><span id="tokens" class="mono">0</span></div>
+      </div>
+    </header>
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
+</div>
+<div id="sheetRoot"></div>
+<div id="gameRoot"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

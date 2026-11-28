@@ -1,0 +1,120 @@
+import { tg } from './api.js';
+
+// Safe DOM builder: text is always inserted as text nodes (usernames come from Telegram).
+export function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style' && typeof v === 'object') { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
+    else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+export const $ = (sel, root = document) => root.querySelector(sel);
+
+const NS = 'http://www.w3.org/2000/svg';
+export function svg(markup, cls) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg xmlns="${NS}" viewBox="0 0 24 24"${cls ? ` class="${cls}"` : ''}>${markup}</svg>`;
+  return t.content.firstChild;
+}
+const ICONS = {
+  home: '<path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 01-8 0zM8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 20h8M10 17h4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-5.5 8-5.5s6.5 1.5 8 5.5"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+  play: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>',
+  runner: '<path d="M3 20L10 4h4l7 16M12 4v16M7.5 12h9"/>',
+  cipher: '<rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 018 0v3M12 14v2.5"/>',
+  rift: '<path d="M4 4h16v16H4zM9 4v7h6M15 11v9M4 15h5"/>',
+  reactor: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5V8M12 16v4.5M3.5 12H8M16 12h4.5"/>',
+  weaver: '<circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3a2 2 0 012 2v0a2 2 0 002 2h1M12 14V8M14 8h3"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+  gift: '<rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M12 9v11M3.5 13h17M12 9S10 4 7.5 5.5 8 9 12 9zm0 0s2-5 4.5-3.5S16 9 12 9z"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  users: '<circle cx="9" cy="9" r="3.5"/><path d="M2.5 19c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 6a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.2 3.5 4.5"/>',
+};
+export const icon = (name) => svg(ICONS[name] || '');
+
+export function toast(msg, kind = '') {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + kind;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+export function haptic(kind = 'light') {
+  const hf = tg && tg.HapticFeedback;
+  if (!hf) return;
+  try {
+    if (['success', 'error', 'warning'].includes(kind)) hf.notificationOccurred(kind);
+    else hf.impactOccurred(kind);
+  } catch (_) { /* ignore */ }
+}
+
+export function avatar(p, size = 56) {
+  const inner = h('div', { class: 'in' });
+  const letter = (p.name || '?').trim().charAt(0).toUpperCase();
+  inner.textContent = letter;
+  if (p.photoUrl) {
+    const img = h('img', { src: p.photoUrl, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' });
+    img.addEventListener('error', () => img.remove());
+    inner.append(img);
+  }
+  return h('div', { class: `av f-${safeClass(p.frame)}`, style: { '--s': size + 'px' } }, inner);
+}
+export const safeClass = (s) => String(s || 'default').replace(/[^a-z0-9_-]/gi, '');
+export const rankChip = (id) => h('span', { class: `rank rk-${safeClass(id)}` }, id);
+export const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
+
+export function countUp(el, to, ms = 900, prefix = '') {
+  const from = 0, t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms);
+    const e = 1 - Math.pow(1 - k, 3);
+    el.textContent = prefix + fmt(Math.round(from + (to - from) * e));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+export function openSheet(content, { onClose } = {}) {
+  const root = $('#sheetRoot');
+  const back = h('div', { class: 'sheet-b' });
+  const sheet = h('div', { class: 'sheet', role: 'dialog' }, h('div', { class: 'grab' }), content);
+  back.append(sheet);
+  const close = () => { back.remove(); if (onClose) onClose(); };
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  root.append(back);
+  return close;
+}
+
+export function bar(pct) {
+  const i = h('i');
+  requestAnimationFrame(() => requestAnimationFrame(() => { i.style.width = Math.max(0, Math.min(100, pct)) + '%'; }));
+  return h('div', { class: 'bar' }, i);
+}
+export function timeAgo(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'только что';
+  if (s < 3600) return Math.floor(s / 60) + ' мин назад';
+  if (s < 86400) return Math.floor(s / 3600) + ' ч назад';
+  return Math.floor(s / 86400) + ' дн назад';
+}
+export function countdown(iso) {
+  const s = Math.max(0, Math.floor((new Date(iso).getTime() - Date.now()) / 1000));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60);
+  return hh >= 24 ? `${Math.floor(hh / 24)} д ${hh % 24} ч` : `${hh} ч ${mm} м`;
+}
+export const skeletons = (n = 3) => h('div', { class: 'stack' }, Array.from({ length: n }, () => h('div', { class: 'skeleton' })));

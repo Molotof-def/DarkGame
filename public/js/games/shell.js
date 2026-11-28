@@ -1,0 +1,131 @@
+import { api, tg } from '../api.js';
+import { h, $, icon, toast, haptic, countUp, rankChip, fmt } from '../ui.js';
+
+export const GAME_META = {
+  neon_runner:    { name: 'NEON RUNNER',    color: '#22e5ff', icon: 'runner',  how: 'Свайпай влево и вправо или жми ←/→ (A/D), чтобы менять полосу. Собирай монеты в серию — комбо множит очки. Один удар — и забег окончен, щит спасает один раз.', load: () => import('./runner.js') },
+  cipher_zero:    { name: 'CIPHER ZERO',    color: '#9d4dff', icon: 'cipher',  how: 'Угадай секретный код из 4 разных цифр за 8 попыток. Голубая точка — цифра на своём месте, фиолетовая — цифра есть, но стоит иначе.', load: () => import('./cipher.js') },
+  rift_navigator: { name: 'RIFT NAVIGATOR', color: '#3dff9a', icon: 'rift',    how: 'Пройди три лабиринта в тумане разлома от верхнего левого угла до выхода. Двигайся стрелками, WASD, свайпами или кнопками. Чем короче путь и быстрее время — тем больше очков.', load: () => import('./rift.js') },
+  reactor_core:   { name: 'REACTOR CORE',   color: '#ff4fa3', icon: 'reactor', how: 'Нажми в момент, когда стрелка проходит через зелёную зону. 12 раундов, 3 жизни. Чем точнее попадание — тем больше очков, серия попаданий усиливает множитель.', load: () => import('./reactor.js') },
+  signal_weaver:  { name: 'SIGNAL WEAVER',  color: '#ffc94d', icon: 'weaver',  how: 'Нажимай на узлы, чтобы поворачивать их по часовой стрелке, и соедини источник слева с приёмником справа. Три уровня, чем меньше ходов — тем лучше.', load: () => import('./weaver.js') },
+};
+
+let active = null;
+
+export async function playGame(gameId, { onExit } = {}) {
+  if (active) return;
+  const meta = GAME_META[gameId];
+  if (!meta) return;
+  const root = $('#gameRoot');
+  const scoreEl = h('div', { class: 'score mono' }, '0');
+  const subEl = h('span', {}, '');
+  const body = h('div', { class: 'game-body' });
+  const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Выйти', onclick: () => requestExit() }, icon('close'));
+  const screen = h('div', { class: 'game', style: { '--gc': meta.color } },
+    h('div', { class: 'game-top' }, closeBtn, h('div', { class: 'gt' }, h('b', {}, meta.name), subEl), scoreEl), body);
+  root.append(screen);
+  document.body.style.overflow = 'hidden';
+  if (tg) { try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (_) {} }
+
+  const st = { session: null, cleanup: null, finished: false, exiting: false };
+  active = st;
+
+  function teardown() {
+    if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
+    screen.remove();
+    document.body.style.overflow = '';
+    if (tg) { try { tg.enableVerticalSwipes && tg.enableVerticalSwipes(); tg.BackButton && tg.BackButton.hide(); } catch (_) {} }
+    active = null;
+  }
+  async function exit() {
+    if (st.exiting) return;
+    st.exiting = true;
+    if (st.session && !st.finished) { try { await api.post(`/games/${st.session}/action`, { type: 'forfeit' }); } catch (_) {} }
+    teardown();
+    if (onExit) onExit();
+  }
+  function requestExit() {
+    if (st.finished || !st.session) return exit();
+    if (st.pauseHook) st.pauseHook(true);
+    showConfirm(() => exit(), () => { if (st.pauseHook) st.pauseHook(false); });
+  }
+  function showConfirm(yes, no) {
+    const box = h('div', { class: 'result' }, h('div', { class: 'rcard' },
+      h('h2', {}, 'Выйти из матча?'),
+      h('p', { class: 'sub', style: { margin: '8px 0 16px' } }, 'Прогресс матча не засчитается.'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn ghost grow', onclick: () => { box.remove(); no(); } }, 'Продолжить'),
+        h('button', { class: 'btn danger grow', onclick: () => { box.remove(); yes(); } }, 'Выйти'))));
+    screen.append(box);
+  }
+  if (tg && tg.BackButton) { try { tg.BackButton.show(); tg.BackButton.onClick(requestExit); } catch (_) {} }
+
+  async function start() {
+    body.replaceChildren(h('div', { class: 'center-msg' }, h('div', { class: 'sub' }, 'Подключение к серверу…')));
+    let s;
+    try { s = await api.post('/games/start', { game: gameId }); }
+    catch (e) { body.replaceChildren(errBox(e.message, () => start(), () => exit())); return; }
+    st.session = s.sessionId; st.finished = false;
+    const mod = await meta.load();
+    body.replaceChildren();
+    const howto = h('div', { class: 'howto' },
+      h('div', { class: 'gicon', style: { '--gc': meta.color } }, icon(meta.icon)),
+      h('h2', {}, meta.name), h('p', {}, meta.how),
+      h('button', { class: 'btn', onclick: () => { howto.remove(); begin(); } }, icon('play'), 'Начать'));
+    const stage = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' } });
+    body.append(stage, howto);
+
+    const ctx = {
+      config: s.config, root: stage, meta,
+      setScore: (n) => { scoreEl.textContent = fmt(n); },
+      setSub: (t) => { subEl.textContent = t; },
+      haptic,
+      act: async (payload) => {
+        const j = await api.post(`/games/${st.session}/action`, payload);
+        if (j && j.score !== undefined && j.rank) { st.finished = true; setTimeout(() => showResult(j), ctx.resultDelay || 700); }
+        return j;
+      },
+      fail: (message) => { st.finished = true; stage.append(errBox(message, () => { start(); }, () => exit())); },
+      onPause: (fn) => { st.pauseHook = fn; },
+    };
+    let began = false;
+    function begin() { if (began) return; began = true; st.cleanup = mod.mount(ctx) || null; }
+  }
+
+  function showResult(r) {
+    const verdict = r.won ? 'ПОБЕДА' : 'МАТЧ ЗАВЕРШЁН';
+    const big = h('div', { class: 'big' }, '0');
+    const card = h('div', { class: 'rcard' },
+      h('div', { class: 'verdict', style: { color: r.won ? 'var(--green)' : 'var(--muted)' } }, verdict),
+      big,
+      r.personalBest ? h('div', { class: 'pill gd' }, 'НОВЫЙ РЕКОРД') : h('div', { class: 'sub' }, 'очков'),
+      h('div', { class: 'rgrid' },
+        h('div', {}, h('b', { style: { color: 'var(--purple)' } }, '+' + r.xp), h('span', {}, 'EXP')),
+        h('div', {}, h('b', { style: { color: 'var(--cyan)' } }, '+' + r.tokens), h('span', {}, 'DT')),
+        h('div', {}, h('b', { class: r.ratingDelta >= 0 ? 'pos' : 'neg' }, (r.ratingDelta >= 0 ? '+' : '') + r.ratingDelta), h('span', {}, 'РЕЙТИНГ'))),
+      h('div', { class: 'row between', style: { justifyContent: 'center', gap: '10px' } }, rankChip(r.rank), h('span', { class: 'sub mono' }, `${r.rating} · УР. ${r.level}`)),
+      r.promoted ? h('div', { class: 'unlock' }, '▲ Повышение ранга: ' + r.rank) : null,
+      r.levelUp ? h('div', { class: 'unlock' }, '★ Новый уровень: ' + r.level) : null,
+      r.tokensCapped ? h('div', { class: 'sub', style: { marginTop: '8px' } }, 'Достигнут дневной лимит токенов за матчи') : null,
+      (r.achievements || []).map((a) => h('div', { class: 'unlock' }, '◆ ' + a.title, h('span', { class: 'pill gd', style: { marginLeft: 'auto' } }, '+' + a.tokens + ' DT'))),
+      (r.missions || []).map((m) => h('div', { class: 'unlock', style: { borderColor: 'rgba(34,229,255,.4)', background: 'rgba(34,229,255,.07)' } }, '✓ Миссия: ' + m.title)),
+      h('div', { class: 'row', style: { marginTop: '18px' } },
+        h('button', { class: 'btn ghost grow', onclick: () => exit() }, 'К играм'),
+        h('button', { class: 'btn grow', onclick: () => { exitSilently(); playGame(gameId, { onExit }); } }, 'Ещё раз')));
+    screen.append(h('div', { class: 'result' }, card));
+    countUp(big, r.score, 1000);
+    haptic(r.won ? 'success' : 'warning');
+    window.dispatchEvent(new CustomEvent('dg:refresh'));
+  }
+  function exitSilently() {
+    if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
+    screen.remove(); document.body.style.overflow = ''; active = null;
+    if (tg && tg.BackButton) { try { tg.BackButton.hide(); } catch (_) {} }
+    window.dispatchEvent(new CustomEvent('dg:refresh'));
+  }
+  start();
+}
+
+function errBox(msg, retry, close) {
+  return h('div', { class: 'howto' }, h('h2', {}, 'Не удалось'), h('p', {}, msg),
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: close }, 'Закрыть'), h('button', { class: 'btn', onclick: retry }, 'Повторить')));
+}
