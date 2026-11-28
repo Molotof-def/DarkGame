@@ -102,6 +102,58 @@ export interface BestScore {
   best_score: number;
 }
 
+export interface DailyReward {
+  streak_day: number;
+  claimed_date: string;
+  dt_reward: number;
+}
+
+export interface GameMastery {
+  game_id: string;
+  mastery_xp: number;
+  mastery_level: number;
+  games_played: number;
+  best_score: number;
+}
+
+export interface PlayerStats {
+  total_playtime_sec: number;
+  last_game_id: string | null;
+}
+
+export interface TitleDef {
+  id: string;
+  i18nKey: string;
+  unlock: (p: Player) => boolean;
+}
+
+export const TITLES: TitleDef[] = [
+  { id: 'Новичок', i18nKey: 'title_rookie', unlock: () => true },
+  { id: 'Неоновый странник', i18nKey: 'title_neon_wanderer', unlock: (p) => p.games_played >= 10 },
+  { id: 'Тактик', i18nKey: 'title_tactician', unlock: (p) => p.level >= 15 },
+  { id: 'Ветеран', i18nKey: 'title_veteran', unlock: (p) => p.level >= 25 },
+  { id: 'Повелитель арены', i18nKey: 'title_arena_master', unlock: (p) => p.wins >= 20 },
+  { id: 'Легенда DARKGAMES', i18nKey: 'title_legend', unlock: (p) => p.level >= 50 },
+];
+
+export const DAILY_REWARD_SCHEDULE = [10, 15, 20, 30, 40, 50, 100];
+
+export function masteryXpForLevel(level: number): number {
+  return 100 + level * 50;
+}
+
+export function masteryLevelFromXp(xp: number): { level: number; xpInto: number; xpForNext: number } {
+  let level = 1;
+  let remaining = xp;
+  while (level < 50) {
+    const need = masteryXpForLevel(level);
+    if (remaining < need) break;
+    remaining -= need;
+    level++;
+  }
+  return { level, xpInto: remaining, xpForNext: masteryXpForLevel(level) };
+}
+
 // EXP needed to go from `level` to `level+1`
 export function expForLevel(level: number): number {
   // Smooth curve: 100 at L1, ~9900 at L99
