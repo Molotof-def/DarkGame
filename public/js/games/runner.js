@@ -1,4 +1,5 @@
-import { h, haptic } from '../ui.js';
+import { h, haptic, dprCap } from '../ui.js';
+import { settings } from '../settings.js';
 
 // NEON RUNNER — three lanes, perspective road, coin chains (combo) and shields.
 // The server re-validates distance/coins/combo against the elapsed session time.
@@ -15,7 +16,7 @@ export function mount(ctx) {
   const COIN_GAP = 10;        // metres between coins (keeps the pickup rate under the server cap)
   let W = 0, H = 0, dpr = 1;
   function resize() {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = dprCap();
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -142,7 +143,7 @@ export function mount(ctx) {
 
   function draw(now) {
     g.clearRect(0, 0, W, H);
-    g.save(); if (s.shake > 0) { g.translate((Math.random() - 0.5) * 14 * s.shake, (Math.random() - 0.5) * 14 * s.shake); s.shake = Math.max(0, s.shake - 0.06); }
+    g.save(); if (s.shake > 0 && settings.effects) { g.translate((Math.random() - 0.5) * 14 * s.shake, (Math.random() - 0.5) * 14 * s.shake); s.shake = Math.max(0, s.shake - 0.06); }
     const sky = g.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, '#0a0614'); sky.addColorStop(0.2, '#16082e'); sky.addColorStop(1, '#05050a');
     g.fillStyle = sky; g.fillRect(0, 0, W, H);

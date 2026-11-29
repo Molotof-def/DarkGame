@@ -1,4 +1,4 @@
-import { h, haptic, toast } from '../ui.js';
+import { h, haptic, toast, dprCap } from '../ui.js';
 
 // PHASE LOCK — rotate the dial, probe for signal strength ("hot/cold"), then lock in.
 // The secret angles live only on the server; every probe and lock-in is a server call.
@@ -15,7 +15,7 @@ export function mount(ctx) {
   ctx.root.append(h('div', { class: 'dialwrap' }, h('div', { class: 'row between' }, pips, meterTxt), h('div', { class: 'meter' }, meterFill), canvas, slider, h('div', { class: 'row' }, probeBtn, lockBtn), stat));
   const g = canvas.getContext('2d');
   let W = 0, H = 0;
-  function resize() { const dpr = Math.min(2, window.devicePixelRatio || 1); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  function resize() { const dpr = dprCap(); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 
   const s = { angle: 0, idx: 0, probesUsed: 0, misses: 0, marks: [], busy: false, flash: 0, flashColor: '#3dff9a', score: 0, shake: 0 };

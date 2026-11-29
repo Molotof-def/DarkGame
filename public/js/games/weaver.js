@@ -24,6 +24,8 @@ export function mount(ctx) {
   let si = 0, rots = [], vis = [], moves = [], busy = false, cleared = false;
   const answers = [];
   const t0 = performance.now();
+  let pausedTotal = 0, pausedAt = 0, paused = false;
+  ctx.onPause((p) => { paused = p; if (p) pausedAt = performance.now(); else pausedTotal += performance.now() - pausedAt; });
   const grid = h('div', { class: 'wgrid' });
   const hud = h('div', { class: 'hudrow' }, h('span', {}, ''), h('span', {}, ''));
   const src = h('div', { class: 'wmark' }, '▶');
@@ -77,7 +79,7 @@ export function mount(ctx) {
     tiles.forEach((t, i) => t.b.classList.toggle('on', p[i]));
   }
   function spin(i) {
-    if (busy || cleared) return;
+    if (busy || cleared || paused) return;
     rots[i] = (rots[i] + 1) % 4; vis[i] += 90; moves++;
     tiles[i].sv.style.transform = `rotate(${vis[i]}deg)`;
     haptic('light'); paint();
@@ -96,7 +98,7 @@ export function mount(ctx) {
   let raf = 0;
   const tick = () => {
     raf = requestAnimationFrame(tick);
-    const sec = Math.floor((performance.now() - t0) / 1000);
+    const sec = Math.floor(((paused ? pausedAt : performance.now()) - t0 - pausedTotal) / 1000);
     hud.children[0].textContent = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
     hud.children[1].textContent = `ходов: ${answers.reduce((s, a) => s + a.moves, 0) + (cleared ? 0 : moves)}`;
   };

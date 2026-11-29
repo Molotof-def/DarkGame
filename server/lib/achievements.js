@@ -11,7 +11,7 @@ const { RANKS } = require('./progression');
 const wins = (c, g) => (c.byGame[g] ? Number(c.byGame[g].wins) : 0);
 const last = (c, g) => c.last && c.last.game === g;
 const rankAtLeast = (c, id) => c.player.rating >= RANKS.find((r) => r.id === id).min;
-const ALL = ['neon_runner', 'cipher_zero', 'rift_navigator', 'reactor_core', 'signal_weaver', 'pulse_echo', 'phase_lock', 'void_drift', 'chain_blast'];
+const ALL = ['neon_runner', 'cipher_zero', 'rift_navigator', 'reactor_core', 'signal_weaver', 'pulse_echo', 'phase_lock', 'void_drift', 'chain_blast', 'orbit_strike'];
 
 const DEFS = [
   // — legacy v0.1 ids keep working —
@@ -63,6 +63,10 @@ const DEFS = [
   { id: 'chain_win', title: 'Цепная реакция', desc: 'Пройди CHAIN BLAST', tokens: 30, xp: 40, badge: '✸', test: (c) => last(c, 'chain_blast') && c.last.won },
   { id: 'chain_big', title: 'Взрывная волна', desc: 'Подорви 15 узлов за один уровень', tokens: 50, xp: 50, test: (c) => last(c, 'chain_blast') && c.last.stats.bestChain >= 15 },
   { id: 'chain_perfect', title: 'Идеальный расчёт', desc: 'Оптимальная цепь на всех трёх уровнях', secret: true, tokens: 150, xp: 150, badge: '⌖', test: (c) => last(c, 'chain_blast') && c.last.stats.perfectLevels >= 3 },
+  // — ORBIT STRIKE —
+  { id: 'orbit_win', title: 'Гравитационный манёвр', desc: 'Попади в портал минимум на трёх уровнях ORBIT STRIKE', tokens: 40, xp: 50, badge: '◍', test: (c) => last(c, 'orbit_strike') && c.last.won },
+  { id: 'orbit_stars', title: 'Звёздный путь', desc: 'Собери 8 звёзд за одну игру', tokens: 50, xp: 50, test: (c) => last(c, 'orbit_strike') && c.last.stats.stars >= 8 },
+  { id: 'orbit_perfect', title: 'Орбитальный снайпер', desc: 'Все четыре портала с первого выстрела', secret: true, tokens: 180, xp: 180, badge: '✵', test: (c) => last(c, 'orbit_strike') && c.last.stats.perfectLevels >= 4 },
   // — levels —
   { id: 'level_10', title: 'Уровень 10', desc: 'Достигни 10 уровня', tokens: 50, xp: 0, test: (c) => c.player.level >= 10 },
   { id: 'level_25', title: 'Уровень 25', desc: 'Достигни 25 уровня', tokens: 100, xp: 0, test: (c) => c.player.level >= 25 },

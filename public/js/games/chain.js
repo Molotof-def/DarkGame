@@ -1,4 +1,4 @@
-import { h, haptic } from '../ui.js';
+import { h, haptic, dprCap } from '../ui.js';
 
 // CHAIN BLAST — pick two nodes to ignite; every node inside a blast radius detonates in turn.
 // Same propagation rule as the server, which also knows the optimal pair and scores against it.
@@ -24,7 +24,7 @@ export function mount(ctx) {
   ctx.root.append(canvas, info, h('div', { class: 'row', style: { marginBottom: '6px' } }, reset, fire));
   const g = canvas.getContext('2d');
   let W = 0, H = 0;
-  function resize() { const dpr = Math.min(2, window.devicePixelRatio || 1); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  function resize() { const dpr = dprCap(); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 
   const s = { lv: 0, sel: [], phase: 'pick', picks: [], blast: null, total: 0, rings: [], parts: [], t0: 0 };

@@ -1,4 +1,5 @@
-import { h, haptic } from '../ui.js';
+import { h, haptic, dprCap } from '../ui.js';
+import { settings } from '../settings.js';
 
 // VOID DRIFT — steer an inertial ship through falling debris. Orbs give energy, near-misses give style points.
 // The server limits orbs/graze/time to what is physically possible and recomputes the score.
@@ -12,7 +13,7 @@ export function mount(ctx) {
   const g = canvas.getContext('2d');
   const rand = prng(hashSeed(ctx.config.seed));
   let W = 0, H = 0;
-  function resize() { const dpr = Math.min(2, window.devicePixelRatio || 1); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  function resize() { const dpr = dprCap(); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0); }
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 
   const stars = Array.from({ length: 70 }, () => ({ x: rand(), y: rand(), z: 0.3 + rand() }));
@@ -70,7 +71,7 @@ export function mount(ctx) {
     g.clearRect(0, 0, W, H);
     const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#05030d'); bg.addColorStop(1, '#0d0620'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
     for (const st of stars) { st.y += (s.paused || s.over ? 0 : 0.0035 * st.z); if (st.y > 1) st.y = 0; g.fillStyle = `rgba(255,255,255,${0.3 + st.z * 0.5})`; g.fillRect(st.x * W, st.y * H, st.z * 1.6, st.z * 3.2); }
-    if (s.shake > 0) { g.save(); g.translate((Math.random() - 0.5) * 12 * s.shake, (Math.random() - 0.5) * 12 * s.shake); s.shake -= 0.06; }
+    if (s.shake > 0 && settings.effects) { g.save(); g.translate((Math.random() - 0.5) * 12 * s.shake, (Math.random() - 0.5) * 12 * s.shake); s.shake -= 0.06; }
     for (const o of s.orbs) { g.fillStyle = '#22e5ff'; g.shadowColor = '#22e5ff'; g.shadowBlur = 20; g.beginPath(); g.arc(o.x * W, o.y * H, W * 0.022, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = '#d9fbff'; g.beginPath(); g.arc(o.x * W, o.y * H, W * 0.009, 0, 7); g.fill(); }
     for (const r of s.rocks) {
       g.save(); g.translate(r.x * W, r.y * H); g.rotate(r.rot);
@@ -89,7 +90,7 @@ export function mount(ctx) {
     g.font = '800 18px Manrope'; g.textAlign = 'center';
     for (const f of s.floaters) { g.globalAlpha = f.life; g.fillStyle = f.t === '+40' ? '#22e5ff' : '#ffc94d'; g.fillText(f.t, f.x * W, f.y * H - (1 - f.life) * 40 - 20); f.life -= 0.03; }
     g.globalAlpha = 1; s.floaters = s.floaters.filter((f) => f.life > 0);
-    if (s.shake > 0) g.restore();
+    if (s.shake > 0 && settings.effects) g.restore();
     if (s.paused && !s.over) { g.fillStyle = 'rgba(5,5,10,.7)'; g.fillRect(0, 0, W, H); g.fillStyle = '#fff'; g.font = '800 24px Manrope'; g.fillText('ПАУЗА — коснись, чтобы продолжить', W / 2, H / 2); }
   }
   async function die() {

@@ -2,6 +2,7 @@
 const { pool, migrate } = require('./db');
 const { seedAchievements } = require('./lib/seed');
 const { createApp } = require('./app');
+const bot = require('./bot');
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
@@ -17,7 +18,13 @@ async function main() {
   setInterval(clean, 6 * 3600 * 1000).unref();
 
   const port = process.env.PORT || 10000;
-  const server = createApp().listen(port, () => console.log(`DARKGAMES v0.2 listening on ${port}`));
+  const server = createApp().listen(port, () => {
+    console.log(`DARKGAMES v0.4 listening on ${port}`);
+    bot.setupBot().then((r) => {
+      if (r.ok) { process.env.BOT_USERNAME_RESOLVED = r.username || ''; console.log(`Telegram bot @${r.username} ready (webhook set)`); }
+      else console.warn('Telegram bot not configured:', r.reason);
+    });
+  });
   const stop = () => server.close(() => pool.end().then(() => process.exit(0)));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

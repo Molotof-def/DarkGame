@@ -5,8 +5,9 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('./db');
 const { authenticate, loadPlayer, requireAdmin } = require('./auth');
+const { webhookHandler } = require('./bot');
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 function createApp() {
   const app = express();
@@ -40,6 +41,9 @@ function createApp() {
       res.status(503).json({ ok: false, service: 'DARKGAMES', version: VERSION, db: 'down' });
     }
   });
+
+  // Telegram bot webhook: authenticated by a secret header, not by initData
+  app.post('/telegram/webhook', webhookHandler(pool));
 
   // IP limiter before authentication (protects the HMAC check and the DB from floods)
   app.use('/api', rateLimit({

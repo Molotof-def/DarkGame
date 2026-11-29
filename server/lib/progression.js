@@ -48,6 +48,7 @@ const TARGETS = {
   phase_lock: 2200,
   void_drift: 2500,
   chain_blast: 1800,
+  orbit_strike: 2800,
 };
 const DAILY_TOKEN_CAP = 400; // max DarkToken a player can earn from matches per UTC day
 

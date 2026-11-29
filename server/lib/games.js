@@ -10,6 +10,7 @@
  */
 const crypto = require('crypto');
 const { rng, randInt, shuffle } = require('./prng');
+const orbit = require('./orbit');
 
 const GAMES = {
   neon_runner:    { id: 'neon_runner',    name: 'NEON RUNNER',    tagline: 'Три полосы. Ноль права на ошибку.', icon: 'runner',  minMs: 3000 },
@@ -20,6 +21,7 @@ const GAMES = {
   pulse_echo:     { id: 'pulse_echo',     name: 'PULSE ECHO',     tagline: 'Ритм-игра: лови удары в такт.',      icon: 'pulse',   minMs: 8000 },
   phase_lock:     { id: 'phase_lock',     name: 'PHASE LOCK',     tagline: 'Вскрой замок по сигналу «тепло-холодно».', icon: 'lock', minMs: 3000 },
   void_drift:     { id: 'void_drift',     name: 'VOID DRIFT',     tagline: 'Дрейфуй сквозь метеоры и лови энергию.', icon: 'drift', minMs: 5000 },
+  orbit_strike:   { id: 'orbit_strike',   name: 'ORBIT STRIKE',   tagline: 'Гравитационная рогатка: запусти зонд в портал.', icon: 'orbit', minMs: 4000 },
   chain_blast:    { id: 'chain_blast',    name: 'CHAIN BLAST',    tagline: 'Подожги два узла — получи цепную реакцию.', icon: 'chain', minMs: 3000 },
 };
 const GAME_IDS = Object.keys(GAMES);
@@ -533,6 +535,21 @@ function chainSubmit(state, picks, elapsedMs) {
   return { result: { score, won: minEff >= 0.6, stats: { perfectLevels: perfect, bestChain, totalChain: total, minEfficiency: +minEff.toFixed(3), seconds: Math.round(elapsedMs / 1000) } } };
 }
 
+
+// ───────────────────────── pause accounting (server-measured) ─────────────────────────
+const MAX_PAUSE_MS = 300000;
+function pauseState(state, nowMs) { return state._p ? state : { ...state, _p: nowMs }; }
+function resumeState(state, nowMs) {
+  if (!state._p) return state;
+  const { _p, ...rest } = state;
+  return { ...rest, _pm: (state._pm || 0) + Math.max(0, nowMs - _p) };
+}
+// wall time minus (capped) paused time, so a pause can neither cost nor gain time bonus beyond the cap
+function effectiveElapsed(state, startedMs, nowMs) {
+  const paused = (state._pm || 0) + (state._p ? Math.max(0, nowMs - state._p) : 0);
+  return Math.max(0, nowMs - startedMs - Math.min(MAX_PAUSE_MS, paused));
+}
+
 // ───────────────────────── dispatch ─────────────────────────
 function createGame(game, opts = {}) {
   switch (game) {
@@ -545,12 +562,13 @@ function createGame(game, opts = {}) {
     case 'phase_lock': return lockCreate(opts.random);
     case 'void_drift': return driftCreate(opts.seed);
     case 'chain_blast': return chainCreate(opts.seed);
+    case 'orbit_strike': return opts.seed ? orbit.orbitCreate(opts.seed) : orbit.orbitFromPool();
     default: throw new Error('unknown game');
   }
 }
 
 module.exports = {
-  GAMES, GAME_IDS, SESSION_TTL_MS, createGame,
+  GAMES, GAME_IDS, SESSION_TTL_MS, MAX_PAUSE_MS, createGame, pauseState, resumeState, effectiveElapsed, orbitSubmit: orbit.orbitSubmit, orbitSimulate: orbit.simulate, orbitAim: orbit.aim,
   cipherGuess, cipherScore, riftSubmit, mazeGenerate, mazeShortest, weaverSubmit, weaverSinkPowered, weaverPower,
   reactorSubmit, reactorOffset, runnerSubmit, pulseSubmit, lockAction, driftSubmit, chainSubmit, chainReach, circ, rotMask, TILE_BASE, DIRS, REACTOR_LIVES,
 };

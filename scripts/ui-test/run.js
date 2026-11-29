@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   await page.goto(URL);
   await page.waitForSelector('.gcard');
-  ok((await page.locator('.gcard').count()) === 9, 'home shows 9 game cards');
+  ok((await page.locator('.gcard').count()) === 10, 'home shows 10 game cards');
   ok(/УРОВЕНЬ 1/.test(await page.locator('.hero').innerText()), 'hero shows level');
   await page.screenshot({ path: shots + '/01-home.png' });
 
@@ -163,6 +163,53 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   txt = await waitResult(8000);
   ok(/EXP/.test(txt), 'void drift: crash → claim accepted → result screen');
   await closeResult();
+
+  // ── ORBIT STRIKE ──
+  await openGame('ORBIT STRIKE');
+  const osess = (await debug()).sessions.filter((x) => x.game === 'orbit_strike').pop();
+  const O = require('../../server/lib/orbit');
+  await page.screenshot({ path: shots + '/20-orbit.png' });
+  for (let i = 0; i < osess.state.levels.length; i++) {
+    const lv = osess.state.levels[i]; let sol = null;
+    for (const a of O.ANGLES) { for (const p of O.POWERS) { const v = O.aim(a, p); if (O.simulate(lv, v[0], v[1]).end === 'hit') { sol = [a, p]; break; } } if (sol) break; }
+    await page.locator('input[aria-label="Угол"]').fill(String(sol[0]));
+    await page.locator('input[aria-label="Сила"]').fill(String(sol[1]));
+    await sleep(200);
+    if (i === 0) await page.screenshot({ path: shots + '/21-orbit-aim.png' });
+    await page.locator('.btn', { hasText: 'ЗАПУСК' }).click();
+    if (i + 1 < osess.state.levels.length) await page.waitForFunction((n) => document.querySelector('.game-top .gt span').textContent.includes('Уровень ' + n), i + 2, { timeout: 25000 });
+  }
+  txt = await waitResult(25000);
+  ok(/ПОБЕДА/.test(txt), 'orbit strike: four portals reached via verified physics → victory');
+  await closeResult();
+
+  // ── PAUSE + SETTINGS ──
+  await openGame('CIPHER ZERO');
+  await page.locator('.game-top .icon-btn[aria-label="Пауза"]').click();
+  await page.waitForSelector('.pausebox');
+  ok(/ИГРА НА ПАУЗЕ/.test(await page.locator('.pausebox').innerText()), 'pause menu opens');
+  await page.screenshot({ path: shots + '/22-pause.png' });
+  await page.keyboard.type('0123');
+  ok((await page.locator('.slot', { hasText: /\d/ }).count()) === 0, 'keyboard input is blocked while paused');
+  await page.locator('.pausebox .btn', { hasText: 'Настройки' }).click();
+  await page.waitForSelector('.sheet .toggle');
+  await page.locator('.sheet .toggle').first().click();
+  await page.screenshot({ path: shots + '/23-settings.png' });
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('dg_settings_v1') || '{}'));
+  ok(stored.sound === false, 'settings persist to local storage');
+  await page.locator('.sheet .btn', { hasText: 'Готово' }).click();
+  await page.locator('.pausebox .btn', { hasText: 'Продолжить' }).click();
+  await page.waitForFunction(() => !document.querySelector('.pausebox'));
+  await page.keyboard.type('4567');
+  ok((await page.locator('.slot', { hasText: /\d/ }).count()) === 4, 'game accepts input again after resume');
+  const dbg = await debug();
+  ok(dbg.pauses.includes('pause') && dbg.pauses.includes('resume'), 'pause/resume are reported to the server');
+  await page.locator('.game-top .icon-btn[aria-label="Выйти"]').click();
+  await page.locator('.btn', { hasText: 'Выйти' }).last().click();
+  await page.waitForSelector('.gcard');
+  await page.locator('#gear').click(); await page.waitForSelector('.sheet .toggle');
+  ok((await page.locator('.sheet .toggle').count()) >= 4, 'settings open from the top bar');
+  await page.keyboard.press('Escape'); await page.mouse.click(5, 5); await sleep(300);
 
   // ── progression visible ──
   const me = await (await fetch(URL + '/api/me')).json();

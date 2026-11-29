@@ -1,11 +1,13 @@
 // Shared visual effects: confetti bursts, button ripples, 3-D card tilt.
+import { settings } from './settings.js';
 export function confetti(opts = {}) {
+  if (!settings.effects) return;
   const colors = opts.colors || ['#9d4dff', '#22e5ff', '#ff4fa3', '#ffc94d', '#3dff9a'];
   const count = opts.count || 110;
   const c = document.createElement('canvas');
   c.className = 'fx-canvas';
   document.body.append(c);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = settings.quality === 'low' ? 1 : Math.min(2, window.devicePixelRatio || 1);
   const W = (c.width = innerWidth * dpr), H = (c.height = innerHeight * dpr);
   const g = c.getContext('2d');
   const ox = (opts.x ?? 0.5) * W, oy = (opts.y ?? 0.35) * H;

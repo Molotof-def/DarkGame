@@ -44,7 +44,7 @@ const server = http.createServer((req, res) => {
   req.on('end', () => {
     const b = body ? JSON.parse(body) : {};
     const p = url.pathname;
-    if (p === '/__debug') return send(res, 200, { sessions: [...db.sessions.values()].map((s) => ({ id: s.id, game: s.game, state: s.state })) });
+    if (p === '/__debug') return send(res, 200, { pauses: db.pauses || [], sessions: [...db.sessions.values()].map((s) => ({ id: s.id, game: s.game, state: s.state })) });
     if (!p.startsWith('/api/')) {
       const f = path.join(pub, p === '/' ? 'index.html' : p);
       if (f.startsWith(pub) && fs.existsSync(f) && fs.statSync(f).isFile()) {
@@ -74,6 +74,7 @@ const server = http.createServer((req, res) => {
       const s = db.sessions.get(m[1]); if (!s || s.done) return send(res, 409, { error: 'Сессия уже завершена' });
       const el = Date.now() - s.started; let out;
       if (b.type === 'forfeit') { s.done = true; return send(res, 200, { ok: true }); }
+      if (b.type === 'pause' || b.type === 'resume') { (db.pauses = db.pauses || []).push(b.type); return send(res, 200, { ok: true }); }
       if (s.game === 'cipher_zero') {
         const o = G.cipherGuess(s.state, b.guess, el); if (o.error) return send(res, 400, { error: o.error });
         s.state = o.state; if (!o.done) return send(res, 200, { done: false, feedback: o.feedback });
@@ -85,6 +86,7 @@ const server = http.createServer((req, res) => {
       else if (s.game === 'pulse_echo') out = G.pulseSubmit(s.state, b.taps, el);
       else if (s.game === 'void_drift') out = G.driftSubmit(s.state, b.claim, el);
       else if (s.game === 'chain_blast') out = G.chainSubmit(s.state, b.picks, el);
+      else if (s.game === 'orbit_strike') out = G.orbitSubmit(s.state, b.shots, el);
       else if (s.game === 'phase_lock') {
         const o = G.lockAction(s.state, b, el); if (o.error) return send(res, 400, { error: o.error });
         s.state = o.state; if (!o.done) return send(res, 200, o.out);

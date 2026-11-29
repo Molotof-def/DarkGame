@@ -1,4 +1,4 @@
-import { h, haptic } from '../ui.js';
+import { h, haptic, dprCap } from '../ui.js';
 
 // REACTOR CORE — lock the needle inside the zone. Angles are degrees clockwise from the top.
 // The server recomputes every hit from the round parameters and the reported tap time.
@@ -13,7 +13,7 @@ export function mount(ctx) {
   const g = canvas.getContext('2d');
   let W = 0, H = 0;
   function resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = dprCap();
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -60,7 +60,11 @@ export function mount(ctx) {
   window.addEventListener('keydown', onKey);
   canvas.addEventListener('pointerdown', tap);
   tapBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); tap(); });
-  ctx.onPause((p) => { s.paused = p; if (!p && s.phase === 'run') s.start = performance.now() - (s.pausedAt || 0); if (p) s.pausedAt = performance.now() - s.start; });
+  ctx.onPause((p) => {
+    if (p) { s.pausedAt = performance.now(); s.paused = true; return; }
+    const d = performance.now() - s.pausedAt;
+    s.start += d; s.until += d; s.paused = false;
+  });
 
   let raf = 0;
   function frame(now) {

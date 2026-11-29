@@ -1,4 +1,6 @@
 import { tg } from './api.js';
+import { settings, sfx, dprCap as _dpr } from './settings.js';
+export const dprCap = _dpr;
 
 // Safe DOM builder: text is always inserted as text nodes (usernames come from Telegram).
 export function h(tag, props, ...kids) {
@@ -42,6 +44,9 @@ const ICONS = {
   lock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 12l4-4M12 3.5V6M20.5 12H18M12 20.5V18M3.5 12H6"/>',
   drift: '<path d="M12 3l6 16-6-4-6 4z"/>',
   chain: '<circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="6" r="2.5"/><circle cx="18" cy="16" r="2.5"/><path d="M8.3 10.8l3.4-3M15 8.4l2.2 5.2"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
+  orbit: '<circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-30 12 12)"/><circle cx="19" cy="8" r="1.2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
   gift: '<rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M12 9v11M3.5 13h17M12 9S10 4 7.5 5.5 8 9 12 9zm0 0s2-5 4.5-3.5S16 9 12 9z"/>',
@@ -59,8 +64,9 @@ export function toast(msg, kind = '') {
 }
 
 export function haptic(kind = 'light') {
+  sfx(kind);
   const hf = tg && tg.HapticFeedback;
-  if (!hf) return;
+  if (!hf || !settings.haptics) return;
   try {
     if (['success', 'error', 'warning'].includes(kind)) hf.notificationOccurred(kind);
     else hf.impactOccurred(kind);

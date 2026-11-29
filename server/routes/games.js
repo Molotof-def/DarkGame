@@ -37,11 +37,25 @@ async function withSession(req, res, fn) {
     const s = (await c.query('SELECT * FROM game_sessions WHERE id=$1 AND telegram_id=$2 FOR UPDATE', [req.params.id, req.user.id])).rows[0];
     if (!s) return { status: 404, body: { error: 'Сессия не найдена' } };
     if (s.status !== 'active') return { status: 409, body: { error: 'Сессия уже завершена' } };
-    const elapsed = Date.now() - new Date(s.started_at).getTime();
-    if (elapsed > G.SESSION_TTL_MS) {
+    const startedMs = new Date(s.started_at).getTime();
+    const wall = Date.now() - startedMs;
+    if (wall > G.SESSION_TTL_MS + G.MAX_PAUSE_MS) {
       await c.query("UPDATE game_sessions SET status='expired', finished_at=NOW() WHERE id=$1", [s.id]);
       return { status: 410, body: { error: 'Сессия истекла' } };
     }
+    const type = req.body && req.body.type;
+    if (type === 'pause') {
+      s.state = G.pauseState(s.state, Date.now());
+      await c.query('UPDATE game_sessions SET state=$2::jsonb WHERE id=$1', [s.id, JSON.stringify(s.state)]);
+      return { status: 200, body: { ok: true, paused: true } };
+    }
+    // any other action implicitly ends a pause
+    if (s.state._p) {
+      s.state = G.resumeState(s.state, Date.now());
+      await c.query('UPDATE game_sessions SET state=$2::jsonb WHERE id=$1', [s.id, JSON.stringify(s.state)]);
+    }
+    if (type === 'resume') return { status: 200, body: { ok: true, paused: false } };
+    const elapsed = G.effectiveElapsed(s.state, startedMs, Date.now());
     const r = await fn(c, s, elapsed);
     if (r.reject) {
       await c.query("UPDATE game_sessions SET status='rejected', finished_at=NOW(), reject_reason=$2 WHERE id=$1", [s.id, r.reject]);
@@ -98,6 +112,10 @@ router.post('/:id/action', perUser(120), ah(async (req, res) => {
       case 'void_drift': {
         if (b.type !== 'submit') return { reject: 'bad_action' };
         return G.driftSubmit(s.state, b.claim, elapsed);
+      }
+      case 'orbit_strike': {
+        if (b.type !== 'submit') return { reject: 'bad_action' };
+        return G.orbitSubmit(s.state, b.shots, elapsed);
       }
       case 'chain_blast': {
         if (b.type !== 'submit') return { reject: 'bad_action' };

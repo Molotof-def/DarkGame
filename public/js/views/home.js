@@ -18,7 +18,7 @@ export async function home(root) {
       h('div', { class: 'stat' }, h('b', { class: 'mono' }, `${me.streak} дн`), h('span', {}, 'Серия'))));
   const list = h('div', { class: 'games' }, skeletons(3));
   root.append(hero,
-    h('h3', {}, 'Выбери испытание · 9 игр'), list);
+    h('h3', {}, 'Выбери испытание · 10 игр'), list);
   let stats = null;
   try { stats = await api.get('/stats'); } catch (_) { /* cards still work */ }
   list.replaceChildren(...Object.keys(GAME_META).map((id, i) => {
@@ -40,4 +40,5 @@ const taglines = {
   phase_lock: 'Вскрой замок по сигналу «тепло-холодно».',
   void_drift: 'Дрейфуй сквозь метеоры и лови энергию.',
   chain_blast: 'Подожги два узла — получи цепную реакцию.',
+  orbit_strike: 'Гравитационная рогатка: запусти зонд в портал.',
 };

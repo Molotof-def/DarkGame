@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { state } from '../state.js';
 import { showPlayer } from './profile.js';
 
-const GAMES = [['', 'Все игры'], ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER'], ['pulse_echo', 'PULSE ECHO'], ['phase_lock', 'PHASE LOCK'], ['void_drift', 'VOID DRIFT'], ['chain_blast', 'CHAIN BLAST']];
+const GAMES = [['', 'Все игры'], ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER'], ['pulse_echo', 'PULSE ECHO'], ['phase_lock', 'PHASE LOCK'], ['void_drift', 'VOID DRIFT'], ['chain_blast', 'CHAIN BLAST'], ['orbit_strike', 'ORBIT STRIKE']];
 const SCOPES = [['global', 'Глобальный'], ['weekly', 'Недельный'], ['friends', 'Друзья']];
 
 export async function board(root) {
@@ -47,9 +47,11 @@ export async function board(root) {
     } }, 'Добавить')));
   function share() {
     const tg = window.Telegram && window.Telegram.WebApp;
+    const link = state.me.inviteLink;
     const text = `Играй в DARKGAMES! Мой код друга: ${state.me.friendCode}`;
-    if (tg && tg.openTelegramLink) tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent('https://t.me') + '&text=' + encodeURIComponent(text));
-    else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Скопировано', 'ok'));
+    if (tg && tg.openTelegramLink && link) tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text));
+    else if (navigator.clipboard) navigator.clipboard.writeText(link ? `${text}\n${link}` : text).then(() => toast('Скопировано', 'ok'));
+    else toast(text);
   }
   load();
 }

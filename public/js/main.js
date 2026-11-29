@@ -8,6 +8,7 @@ import { profile } from './views/profile.js';
 import { admin } from './views/admin.js';
 import { openNotifications } from './views/notifications.js';
 import { initGlobalFx } from './fx.js';
+import { openSettings } from './views/settings.js';
 initGlobalFx();
 
 if (tg) {
@@ -54,13 +55,15 @@ window.addEventListener('dg:me', paintTop);
 window.addEventListener('dg:refresh', () => { refreshMe().catch(() => {}); });
 window.addEventListener('dg:rerender', () => go(state.tab));
 $('#bell').addEventListener('click', () => openNotifications());
+$('#gear').addEventListener('click', () => openSettings());
 
 async function boot() {
   view.replaceChildren(h('div', { class: 'center-msg', style: { position: 'static', padding: '80px 0' } }, h('div', { class: 'logo', style: { width: '56px', height: '56px', fontSize: '24px' } }, 'D'), h('div', { class: 'sub' }, 'Загрузка…')));
   try {
     const s = await api.post('/session');
     await refreshMe();
-    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || s.startParam || '';
+    const qref = new URLSearchParams(location.search).get('ref') || '';
+    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || s.startParam || qref;
     if (/^f_[A-Za-z0-9]{4,12}$/.test(sp)) {
       try { await api.post('/friends/add', { code: sp }); toast('Друг добавлен', 'ok'); } catch (_) { /* already friends / own link */ }
     }

@@ -1,4 +1,4 @@
-import { h, haptic } from '../ui.js';
+import { h, haptic, dprCap } from '../ui.js';
 
 // PULSE ECHO — four-lane rhythm game. Taps are reported with song-clock timestamps;
 // the server re-judges every beat against the schedule it generated.
@@ -14,7 +14,7 @@ export function mount(ctx) {
   const g = canvas.getContext('2d');
   let W = 0, H = 0;
   function resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = dprCap();
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -24,12 +24,13 @@ export function mount(ctx) {
   const notes = beats.map((b) => ({ ...b, state: 'wait' }));
   const taps = [], lastTap = {}, rings = [], texts = [];
   const s = { score: 0, combo: 0, maxCombo: 0, hits: 0, perfect: 0, misses: 0, done: false, flash: [0, 0, 0, 0], pulse: 0 };
-  const start = performance.now();
+  let start = performance.now(), pausedAt = 0, paused = false;
   const clock = () => performance.now() - start;
+  ctx.onPause((p) => { paused = p; if (p) pausedAt = performance.now(); else start += performance.now() - pausedAt; });
   const hitY = () => H * 0.82;
 
   function tap(lane) {
-    if (s.done) return;
+    if (s.done || paused) return;
     const t = Math.round(clock());
     if (lastTap[lane] !== undefined && t - lastTap[lane] < 50) return;
     lastTap[lane] = t;
@@ -55,6 +56,7 @@ export function mount(ctx) {
   let raf = 0, submitted = false;
   function frame() {
     raf = requestAnimationFrame(frame);
+    if (paused) return;
     const now = clock();
     for (const n of notes) if (n.state === 'wait' && now > n.t + 180) { n.state = 'miss'; s.misses++; s.combo = 0; texts.push({ t: 'МИМО', c: '#ff4d6a', life: 1 }); }
     if (!submitted && now > notes[notes.length - 1].t + 900) { submitted = true; s.done = true; send(); }

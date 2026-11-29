@@ -1,0 +1,48 @@
+// Player settings (stored on the device) and tiny synthesized sound effects (no audio files needed).
+const KEY = 'dg_settings_v1';
+const DEFAULTS = { haptics: true, sound: true, volume: 0.6, effects: true, quality: 'high', hints: true };
+let data = { ...DEFAULTS };
+try { data = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (_) { /* private mode */ }
+
+export const settings = new Proxy(data, {
+  set(t, k, v) {
+    t[k] = v;
+    try { localStorage.setItem(KEY, JSON.stringify(t)); } catch (_) { /* ignore */ }
+    apply();
+    window.dispatchEvent(new CustomEvent('dg:settings'));
+    return true;
+  },
+});
+export const resetSettings = () => { for (const k of Object.keys(DEFAULTS)) settings[k] = DEFAULTS[k]; };
+export const defaults = DEFAULTS;
+export const dprCap = () => (data.quality === 'low' ? 1 : Math.min(2, window.devicePixelRatio || 1));
+function apply() { document.body.classList.toggle('calm', !data.effects); }
+window.addEventListener('DOMContentLoaded', apply);
+if (document.body) apply();
+
+let ac = null;
+function tone(freq, ms, type = 'sine', gain = 0.12, at = 0, slideTo) {
+  if (!data.sound || data.volume <= 0) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const t0 = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + ms / 1000);
+    g.gain.setValueAtTime(gain * data.volume, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + ms / 1000);
+    o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + ms / 1000 + 0.02);
+  } catch (_) { /* audio not available */ }
+}
+export function sfx(kind) {
+  switch (kind) {
+    case 'light': return tone(880, 45, 'sine', 0.08);
+    case 'medium': return tone(620, 70, 'triangle', 0.12);
+    case 'heavy': return tone(140, 260, 'sawtooth', 0.16, 0, 50);
+    case 'success': return [523, 659, 784, 1046].forEach((f, i) => tone(f, 170, 'triangle', 0.12, i * 0.09));
+    case 'error': return tone(160, 220, 'sawtooth', 0.12, 0, 90);
+    case 'warning': return [440, 330].forEach((f, i) => tone(f, 130, 'square', 0.07, i * 0.1));
+    case 'pause': return tone(500, 80, 'sine', 0.08, 0, 330);
+    default: return null;
+  }
+}

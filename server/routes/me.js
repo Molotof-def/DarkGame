@@ -42,6 +42,7 @@ router.get('/me', ah(async (req, res) => {
     ...publicPlayer(p),
     tokens: p.dark_tokens,
     friendCode: p.friend_code,
+    inviteLink: (process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED) ? `https://t.me/${process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED}?start=f_${p.friend_code}` : null,
     isAdmin: isAdminId(id),
     unread: unread.rows[0].n,
     badges, streak,

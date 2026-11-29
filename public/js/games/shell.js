@@ -1,6 +1,8 @@
 import { api, tg } from '../api.js';
 import { h, $, icon, toast, haptic, countUp, rankChip, fmt } from '../ui.js';
 import { confetti } from '../fx.js';
+import { openSettings } from '../views/settings.js';
+import { sfx } from '../settings.js';
 
 export const GAME_META = {
   neon_runner:    { name: 'NEON RUNNER',    color: '#22e5ff', icon: 'runner',  how: 'Свайпай влево и вправо или жми ←/→ (A/D), чтобы менять полосу. Собирай монеты в серию — комбо множит очки. Один удар — и забег окончен, щит спасает один раз.', load: () => import('./runner.js') },
@@ -11,7 +13,8 @@ export const GAME_META = {
   pulse_echo:     { name: 'PULSE ECHO',     color: '#d946ef', icon: 'pulse',   how: 'Ноты летят вниз по четырём дорожкам. Нажимай на дорожку (или клавиши D F J K), когда нота касается линии. Чем точнее — тем больше очков; серия точных ударов растит множитель, лишние нажатия снимают очки.', load: () => import('./pulse.js') },
   phase_lock:     { name: 'PHASE LOCK',     color: '#4da3ff', icon: 'lock',    how: 'Крути диск и жми «ЗОНД» — сервер скажет, насколько ты близко к секретному углу (тепло-холодно). Зондов всего 10. Найди угол и нажми «ЗАМКНУТЬ» (допуск ±8°). Три замка, на каждый по 2 попытки.', load: () => import('./lock.js') },
   void_drift:     { name: 'VOID DRIFT',     color: '#ff5d5d', icon: 'drift',   how: 'Веди корабль пальцем (или стрелками / WASD) — он движется по инерции. Уворачивайся от метеоров, лови голубую энергию и пролетай впритык к камням ради бонуса. Один удар — конец полёта.', load: () => import('./drift.js') },
-  chain_blast:    { name: 'CHAIN BLAST',    color: '#ff9f1c', icon: 'chain',   how: 'Выбери два узла и взорви их: каждый узел в радиусе взрыва детонирует следом. Подбери пару так, чтобы цепь вышла как можно длиннее. Три уровня, сервер сравнивает твой выбор с оптимальным.', load: () => import('./chain.js') },
+  orbit_strike:   { name: 'ORBIT STRIKE',   color: '#ff9f1c', icon: 'orbit',   how: 'Гравитационная рогатка: потяни от зонда назад (или используй ползунки угла и силы) и отпусти — планеты будут искривлять траекторию. Попади в портал, собирая звёзды. Четыре уровня, по 3 выстрела на каждый; чёрные дыры уничтожают зонд.', load: () => import('./orbit.js') },
+  chain_blast:    { name: 'CHAIN BLAST',    color: '#ffe14d', icon: 'chain',   how: 'Выбери два узла и взорви их: каждый узел в радиусе взрыва детонирует следом. Подбери пару так, чтобы цепь вышла как можно длиннее. Три уровня, сервер сравнивает твой выбор с оптимальным.', load: () => import('./chain.js') },
 };
 
 let active = null;
@@ -25,16 +28,60 @@ export async function playGame(gameId, { onExit } = {}) {
   const subEl = h('span', {}, '');
   const body = h('div', { class: 'game-body' });
   const closeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Выйти', onclick: () => requestExit() }, icon('close'));
+  const pauseBtn = h('button', { class: 'icon-btn hidden', 'aria-label': 'Пауза', onclick: () => setPaused(true) }, icon('pause'));
   const screen = h('div', { class: 'game', style: { '--gc': meta.color } },
-    h('div', { class: 'game-top' }, closeBtn, h('div', { class: 'gt' }, h('b', {}, meta.name), subEl), scoreEl), body);
+    h('div', { class: 'game-top' }, closeBtn, h('div', { class: 'gt' }, h('b', {}, meta.name), subEl), pauseBtn, scoreEl), body);
   root.append(screen);
   document.body.style.overflow = 'hidden';
   if (tg) { try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (_) {} }
 
-  const st = { session: null, cleanup: null, finished: false, exiting: false };
+  const st = { session: null, cleanup: null, finished: false, exiting: false, started: false, pauseHook: null };
   active = st;
+  let paused = false, pauseMenu = null, queue = Promise.resolve();
+
+  // ── pause: freezes the game, tells the server (so time bonuses stay fair), blocks keyboard input ──
+  const blockKeys = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPaused(false); return; }
+    if (e.target && e.target.closest && e.target.closest('.sheet')) return;
+    e.stopPropagation();
+  };
+  const serverPause = (type) => {
+    if (!st.session || st.finished) return;
+    queue = queue.then(() => api.post(`/games/${st.session}/action`, { type }).catch(() => {}));
+  };
+  function setPaused(p, quiet) {
+    if (p === paused || !st.started || st.finished || st.exiting) return;
+    paused = p;
+    if (st.pauseHook) { try { st.pauseHook(p); } catch (_) {} }
+    serverPause(p ? 'pause' : 'resume');
+    if (p) {
+      window.addEventListener('keydown', blockKeys, true);
+      sfx('pause');
+      if (!quiet) showPauseMenu();
+    } else {
+      window.removeEventListener('keydown', blockKeys, true);
+      if (pauseMenu) { pauseMenu.remove(); pauseMenu = null; }
+    }
+  }
+  function showPauseMenu() {
+    if (pauseMenu) return;
+    pauseMenu = h('div', { class: 'result pausebox' }, h('div', { class: 'rcard' },
+      h('div', { class: 'verdict', style: { color: 'var(--cyan)' } }, 'ИГРА НА ПАУЗЕ'),
+      h('h2', {}, meta.name),
+      h('p', { class: 'sub' }, 'Время на паузе не засчитывается в матч.'),
+      h('button', { class: 'btn block', onclick: () => setPaused(false) }, icon('play'), 'Продолжить'),
+      h('button', { class: 'btn ghost block', onclick: () => openSettings() }, icon('gear'), 'Настройки'),
+      h('button', { class: 'btn danger block', onclick: () => requestExit() }, 'Выйти из матча')));
+    screen.append(pauseMenu);
+  }
+  const onVis = () => { if (document.hidden) setPaused(true); };
+  document.addEventListener('visibilitychange', onVis);
+  const listenersOff = () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('keydown', blockKeys, true); };
+  const onEsc = (e) => { if (e.key === 'Escape' && st.started && !paused && !st.finished) setPaused(true); };
+  window.addEventListener('keydown', onEsc);
 
   function teardown() {
+    listenersOff(); window.removeEventListener('keydown', onEsc);
     if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
     screen.remove();
     document.body.style.overflow = '';
@@ -49,9 +96,10 @@ export async function playGame(gameId, { onExit } = {}) {
     if (onExit) onExit();
   }
   function requestExit() {
-    if (st.finished || !st.session) return exit();
-    if (st.pauseHook) st.pauseHook(true);
-    showConfirm(() => exit(), () => { if (st.pauseHook) st.pauseHook(false); });
+    if (st.finished || !st.session || !st.started) return exit();
+    if (!paused) setPaused(true, true);
+    if (pauseMenu) { pauseMenu.remove(); pauseMenu = null; }
+    showConfirm(() => exit(), () => setPaused(false));
   }
   function showConfirm(yes, no) {
     const box = h('div', { class: 'result' }, h('div', { class: 'rcard' },
@@ -69,13 +117,9 @@ export async function playGame(gameId, { onExit } = {}) {
     let s;
     try { s = await api.post('/games/start', { game: gameId }); }
     catch (e) { body.replaceChildren(errBox(e.message, () => start(), () => exit())); return; }
-    st.session = s.sessionId; st.finished = false;
+    st.session = s.sessionId; st.finished = false; st.started = false;
     const mod = await meta.load();
     body.replaceChildren();
-    const howto = h('div', { class: 'howto' },
-      h('div', { class: 'gicon', style: { '--gc': meta.color } }, icon(meta.icon)),
-      h('h2', {}, meta.name), h('p', {}, meta.how),
-      h('button', { class: 'btn', onclick: async () => { howto.remove(); await countdown(); begin(); } }, icon('play'), 'Начать'));
     const countdown = async () => {
       for (const n of ['3', '2', '1']) {
         const el = h('div', { class: 'countdown' }, h('b', {}, n));
@@ -84,6 +128,10 @@ export async function playGame(gameId, { onExit } = {}) {
       }
     };
     const stage = h('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, position: 'relative' } });
+    const howto = h('div', { class: 'howto' },
+      h('div', { class: 'gicon', style: { '--gc': meta.color } }, icon(meta.icon)),
+      h('h2', {}, meta.name), h('p', {}, meta.how),
+      h('button', { class: 'btn', onclick: async () => { howto.remove(); await countdown(); begin(); } }, icon('play'), 'Начать'));
     body.append(stage, howto);
 
     const ctx = {
@@ -93,14 +141,14 @@ export async function playGame(gameId, { onExit } = {}) {
       haptic,
       act: async (payload) => {
         const j = await api.post(`/games/${st.session}/action`, payload);
-        if (j && j.score !== undefined && j.rank) { st.finished = true; setTimeout(() => showResult(j), ctx.resultDelay || 700); }
+        if (j && j.score !== undefined && j.rank) { st.finished = true; pauseBtn.classList.add('hidden'); setTimeout(() => showResult(j), ctx.resultDelay || 700); }
         return j;
       },
-      fail: (message) => { st.finished = true; stage.append(errBox(message, () => { start(); }, () => exit())); },
+      fail: (message) => { st.finished = true; pauseBtn.classList.add('hidden'); stage.append(errBox(message, () => { start(); }, () => exit())); },
       onPause: (fn) => { st.pauseHook = fn; },
     };
     let began = false;
-    function begin() { if (began) return; began = true; st.cleanup = mod.mount(ctx) || null; }
+    function begin() { if (began) return; began = true; st.started = true; pauseBtn.classList.remove('hidden'); st.cleanup = mod.mount(ctx) || null; }
   }
 
   function showResult(r) {
@@ -131,6 +179,7 @@ export async function playGame(gameId, { onExit } = {}) {
     window.dispatchEvent(new CustomEvent('dg:refresh'));
   }
   function exitSilently() {
+    listenersOff(); window.removeEventListener('keydown', onEsc);
     if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
     screen.remove(); document.body.style.overflow = ''; active = null;
     if (tg && tg.BackButton) { try { tg.BackButton.hide(); } catch (_) {} }
