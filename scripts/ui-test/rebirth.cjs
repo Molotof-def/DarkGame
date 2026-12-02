@@ -1,0 +1,114 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {createHmac}=require('node:crypto');
+const path=require('node:path');
+const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const base=process.env.TEST_URL||'http://127.0.0.1:3001';
+const shots=process.env.SHOTS_DIR||'screenshots';
+const names=['VOID SURVIVOR','GRAVITY LAB','TIME LOOP','ORBITAL COLONY','NEON DRIFT','QUANTUM SHIFT','ABYSS EXPLORER','CIRCUIT ARCHITECT','ECHO ARENA','TERRA FORGE','GLITCH DUNGEON','MIRROR WORLD'];
+const widths=[320,375,390,430,768,1280,1920];
+
+async function main(){
+  await fs.mkdir(shots,{recursive:true});
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
+  const context=await browser.newContext({reducedMotion:'reduce'});
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',(error)=>errors.push(error.message));
+  // Локальные тесты используют настоящий сервер и PostgreSQL. Внешний SDK здесь отключён.
+  await page.route('https://telegram.org/**',(route)=>route.abort());
+  try {
+    for(const width of widths){
+      await page.setViewportSize({width,height:width>900?960:844});
+      await page.goto(base+'/?dev=17',{waitUntil:'domcontentloaded'});
+      await page.getByRole('heading',{name:'Игровой центр'}).waitFor();
+      await page.locator('.feature .cover').evaluate((img)=>img.decode());
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Главная ${width}px`);
+      await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
+      await page.getByRole('button',{name:'Игры',exact:true}).click();
+      await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
+      await page.locator('.game-tile').nth(11).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),12);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
+      await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
+    }
+    await page.setViewportSize({width:390,height:844});
+    for(const name of names){
+      await page.getByRole('heading',{name,exact:true}).click();
+      await page.getByRole('dialog',{name}).getByRole('button',{name:'Начать',exact:true}).click();
+      await page.locator('.rb-game-status').waitFor();
+      assert.equal(await page.locator('.rb-game').evaluate((el)=>el.scrollWidth>el.clientWidth),false,name);
+      await page.screenshot({path:path.join(shots,`game-${name.toLowerCase().replaceAll(' ','-')}.png`),animations:'disabled'});
+      await page.getByRole('button',{name:'Пауза',exact:true}).click();
+      await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+      await page.getByRole('button',{name:'Закрыть игру',exact:true}).click();
+      await page.getByRole('dialog',{name}).waitFor({state:'detached'});
+    }
+    await page.getByRole('heading',{name:'GRAVITY LAB',exact:true}).click();
+    const startResponse=page.waitForResponse((response)=>response.url().endsWith('/api/games/start'));
+    await page.getByRole('dialog',{name:'GRAVITY LAB'}).getByRole('button',{name:'Начать',exact:true}).click();
+    const started=await (await startResponse).json();
+    const gravity=await import('../../public/js/rebirth/gravity.mjs');
+    const route=gravity.puzzlePath(gravity.create(started.config));
+    const captions={up:'↑ Вверх',down:'↓ Вниз',left:'← Влево',right:'→ Вправо'};
+    await page.waitForTimeout(1450);
+    for(const action of route)await page.getByRole('button',{name:captions[action],exact:true}).click();
+    await page.getByRole('heading',{name:'Цель достигнута'}).waitFor();
+    await page.screenshot({path:path.join(shots,'gravity-result.png'),animations:'disabled'});
+    await page.getByRole('button',{name:'К играм',exact:true}).click();
+    await page.getByRole('button',{name:'Сезон',exact:true}).click();
+    await page.getByRole('heading',{name:'Сезонный пропуск'}).waitFor();
+    await page.locator('.season-tile').last().waitFor();
+    assert.equal(await page.locator('.season-tile').count(),50);
+    await page.getByRole('button',{name:'Рейтинг',exact:true}).click();
+    await page.getByRole('heading',{name:'Таблицы лидеров'}).waitFor();
+    await page.getByRole('button',{name:'Профиль',exact:true}).click();
+    await page.getByRole('button',{name:'Косметика',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Настройки',exact:true}).click();
+    await page.getByRole('button',{name:'Настройки аккаунта',exact:true}).click();
+    await page.locator('select[name=theme]').selectOption('ice');
+    await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+    await page.locator('html[data-theme=ice]').waitFor({state:'attached'});
+    await context.setOffline(true);
+    await page.getByRole('button',{name:'Главная',exact:true}).click();
+    await page.getByText('Новости недоступны',{exact:true}).waitFor();
+    await context.setOffline(false);
+    const phone=await browser.newContext({hasTouch:true,isMobile:true,viewport:{width:390,height:844},reducedMotion:'reduce'});
+    try {
+      const touch=await phone.newPage();
+      await touch.route('https://telegram.org/**',(route)=>route.abort());
+      await touch.goto(base+'/?dev=18',{waitUntil:'domcontentloaded'});
+      await touch.getByRole('button',{name:'Игры',exact:true}).tap();
+      await touch.getByRole('heading',{name:'NEON DRIFT',exact:true}).tap();
+      await touch.getByRole('dialog',{name:'NEON DRIFT'}).getByRole('button',{name:'Начать',exact:true}).tap();
+      const accelerator=touch.locator('[data-action=up]');
+      await accelerator.waitFor();
+      const box=await accelerator.boundingBox();
+      const cdp=await phone.newCDPSession(touch);
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
+      await touch.waitForFunction(()=>[...document.querySelectorAll('.rb-metrics dd')].some((el)=>/[1-9]\d* км/.test(el.textContent)));
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await touch.screenshot({path:path.join(shots,'touch-neon-drift.png'),animations:'disabled'});
+      await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
+    } finally { await phone.close(); }
+    const token=process.env.TEST_BOT_TOKEN;
+    if(token){
+      const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id:Number(process.env.TEST_ADMIN_ID||42),first_name:'Администратор'})});
+      const key=createHmac('sha256','WebAppData').update(token).digest();
+      params.set('hash',createHmac('sha256',key).update([...params].map(([k,v])=>`${k}=${v}`).join('\n')).digest('hex'));
+      await page.route(base+'/api/**',(route)=>route.continue({headers:{...route.request().headers(),'x-telegram-init-data':params.toString()}}));
+      for(const width of [390,1280]){
+        await page.setViewportSize({width,height:960});
+        await page.goto(base+'/admin',{waitUntil:'domcontentloaded'});
+        await page.getByRole('heading',{name:'Управление DARKGAMES'}).waitFor();
+        await page.getByRole('heading',{name:'Промокоды',exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Admin ${width}px`);
+        await page.screenshot({path:path.join(shots,`admin-${width}.png`),animations:'disabled'});
+      }
+    }
+    assert.deepEqual(errors,[]);
+    console.log(`Chromium: 12 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+  } finally { await browser.close(); }
+}
+main().catch((error)=>{console.error(error);process.exitCode=1;});
