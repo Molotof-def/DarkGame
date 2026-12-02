@@ -1,6 +1,7 @@
 'use strict';
 const { dayKey, weekKey } = require('./dates');
 const crypto = require('crypto');
+const { metadata } = require('./rebirth');
 
 // agg: 'sum' adds the event value, 'max' keeps the highest value.
 const DAILY_POOL = [
@@ -30,19 +31,33 @@ function hashInt(s) { return crypto.createHash('sha256').update(s).digest().read
 
 function dailyFor(key = dayKey()) {
   const always = DAILY_POOL.filter((m) => m.always);
-  const rest = DAILY_POOL.filter((m) => !m.always);
+  const rest = DAILY_POOL.filter((m) => !m.always && !['d_runner','d_coins','d_drift'].includes(m.id));
+  for (const [game,name] of Object.entries(metadata)) rest.push({
+    id:`d_rebirth_${game}`,title:name,desc:`Заверши матч в ${name}`,metric:`plays_${game}`,agg:'sum',target:1,tokens:22,xp:36,
+  });
   const start = hashInt('daily:' + key) % rest.length;
   const picked = [rest[start], rest[(start + 3) % rest.length]];
   return always.concat(picked).map((m) => ({ ...m, type: 'daily', period: key }));
 }
 function weeklyFor(key = weekKey()) {
-  return WEEKLY.map((m) => ({ ...m, type: 'weekly', period: key }));
+  return WEEKLY.filter((m)=>m.id!=='w_combo').map((m) => ({ ...m, type: 'weekly', period: key }));
 }
 function activeMissions(now = new Date()) {
   return dailyFor(dayKey(now)).concat(weeklyFor(weekKey(now)));
 }
 function findActive(id, now = new Date()) {
   return activeMissions(now).find((m) => m.id === id) || null;
+}
+
+async function scheduled(db, now) {
+  const result = await db.query(`SELECT * FROM scheduled_missions WHERE enabled AND starts_at<=$1 AND ends_at>$1 ORDER BY starts_at,id LIMIT 30`, [now]);
+  return result.rows.map((row)=>({
+    id:'scheduled_'+row.id,title:row.title,desc:row.description,type:row.type,metric:row.metric,
+    agg:'sum',target:row.target,tokens:row.tokens,xp:row.xp,period:row.type==='daily'?dayKey(now):weekKey(now),
+  }));
+}
+async function available(db, now = new Date()) {
+  return [...activeMissions(now), ...await scheduled(db,now)];
 }
 
 // Convert a finished match into mission events.
@@ -59,4 +74,4 @@ function eventsFromMatch(game, result) {
   if (game === 'reactor_core') ev.perfect_hits = s.perfect || 0;
   return ev;
 }
-module.exports = { DAILY_POOL, WEEKLY, dailyFor, weeklyFor, activeMissions, findActive, eventsFromMatch };
+module.exports = { DAILY_POOL, WEEKLY, dailyFor, weeklyFor, activeMissions, findActive, available, eventsFromMatch };

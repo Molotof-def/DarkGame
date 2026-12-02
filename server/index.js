@@ -10,16 +10,16 @@ async function main() {
   const applied = await migrate();
   if (applied.length) console.log('Applied migrations:', applied.join(', '));
   await seedAchievements(pool);
-  // housekeeping: drop stale unfinished sessions (finished ones are kept for audit for 60 days)
+  // Закрываем просроченные матчи, сохраняя историю сессий.
   const clean = () => pool.query(
-    "DELETE FROM game_sessions WHERE (status<>'finished' AND started_at < NOW() - INTERVAL '2 days') OR started_at < NOW() - INTERVAL '60 days'")
+    "UPDATE game_sessions SET status='expired', finished_at=NOW() WHERE status='active' AND started_at < NOW() - INTERVAL '2 days'")
     .catch((e) => console.error('cleanup failed', e.message));
   await clean();
   setInterval(clean, 6 * 3600 * 1000).unref();
 
   const port = process.env.PORT || 10000;
   const server = createApp().listen(port, () => {
-    console.log(`DARKGAMES v0.4 listening on ${port}`);
+    console.log(`DARKGAMES v3.0 listening on ${port}`);
     bot.setupBot().then((r) => {
       if (r.ok) { process.env.BOT_USERNAME_RESOLVED = r.username || ''; console.log(`Telegram bot @${r.username} ready (webhook set)`); }
       else console.warn('Telegram bot not configured:', r.reason);

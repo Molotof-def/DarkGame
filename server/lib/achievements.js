@@ -1,5 +1,6 @@
 'use strict';
 const { RANKS } = require('./progression');
+const { metadata } = require('./rebirth');
 
 /*
  * ctx: {
@@ -89,6 +90,15 @@ const DEFS = [
 ];
 // v0.1 achievement that can no longer be earned; kept in DB so old unlocks still display.
 const LEGACY = [{ id: 'perfect_memory', title: 'Идеальная память', desc: 'Набери 100 очков в Memory Rush', secret: true, tokens: 50 }];
+
+const milestones = [1, 3, 5, 8, 12, 16, 20, 28, 36];
+for (const [game,name] of Object.entries(metadata)) {
+  for (const [index,target] of milestones.entries()) {
+    DEFS.push({ id:`rebirth_${game}_${target}`, title:`${name} · Мастерство ${index+1}`,
+      desc:`Одержи ${target} побед в ${name}`, tokens:8+index*4, xp:30+index*15, secret:index===8,
+      test:(context)=>wins(context,game)>=target });
+  }
+}
 
 function evaluate(ctx, unlockedIds) {
   const have = new Set(unlockedIds);

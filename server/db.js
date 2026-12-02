@@ -4,10 +4,13 @@ const path = require('path');
 const { Pool } = require('pg');
 
 const url = process.env.DATABASE_URL || '';
-const local = /localhost|127\.0\.0\.1|::1/.test(url);
+const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+const local = url && loopback.has(new URL(url).hostname);
+const verifyTls = process.env.PGSSL === 'verify' || Boolean(process.env.PGSSL_CA_FILE);
+const ca = process.env.PGSSL_CA_FILE ? fs.readFileSync(process.env.PGSSL_CA_FILE, 'utf8') : undefined;
 const pool = new Pool({
   connectionString: url,
-  ssl: local || process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: false },
+  ssl: local || process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: verifyTls, ...(ca ? {ca} : {}) },
   max: Number(process.env.PG_POOL_MAX || 10),
 });
 pool.on('error', (e) => console.error('pg pool error', e.message));

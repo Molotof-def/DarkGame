@@ -1,6 +1,6 @@
 {
   "name": "darkgames-miniapp",
-  "version": "0.4.0",
+  "version": "3.0.0",
   "private": true,
   "description": "DARKGAMES — Telegram Mini App game hub (Express + PostgreSQL)",
   "scripts": {
@@ -8,7 +8,9 @@
     "dev": "node --watch server/index.js",
     "migrate": "node scripts/migrate.js",
     "test": "node --test",
-    "smoke": "node scripts/smoke.js"
+    "smoke": "node scripts/rebirth-smoke.cjs",
+    "test:ui": "node scripts/ui-test/rebirth.cjs",
+    "test:upgrade": "node scripts/verify-upgrade.cjs"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -4,10 +4,12 @@ const rateLimit = require('express-rate-limit');
 const { pool, tx } = require('../db');
 const M = require('../lib/missions');
 const G = require('../lib/games');
+const R = require('../lib/rebirth');
 const D = require('../lib/dates');
 const { ah, httpError, grant } = require('../lib/util');
 const { notify, addMissionEvents, dailyStreak, achievementContext, unlockAchievements } = require('../lib/finalize');
 
+const S = require('../lib/season');
 const router = express.Router();
 const claimLimiter = rateLimit({
   windowMs: 60_000, max: 30, keyGenerator: (req) => String(req.user.id),
@@ -28,7 +30,7 @@ async function settleAchievements(c, userId) {
 // ───── missions ─────
 router.get('/missions', ah(async (req, res) => {
   const now = new Date();
-  const active = M.activeMissions(now);
+  const active = await M.available(pool,now);
   const r = await pool.query(
     'SELECT mission_id, period_key, progress, claimed_at FROM mission_progress WHERE telegram_id=$1 AND period_key = ANY($2)',
     [req.user.id, [D.dayKey(now), D.weekKey(now)]]);
@@ -45,9 +47,10 @@ router.get('/missions', ah(async (req, res) => {
 }));
 
 router.post('/missions/claim', claimLimiter, ah(async (req, res) => {
-  const m = M.findActive(String((req.body && req.body.id) || ''));
-  if (!m) throw httpError(404, 'Миссия недоступна');
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
   const out = await tx(async (c) => {
+    const m = (await M.available(c)).find((task)=>task.id===id);
+    if (!m) throw httpError(404, 'Миссия недоступна');
     await c.query('SELECT 1 FROM players WHERE telegram_id=$1 FOR UPDATE', [req.user.id]);
     const upd = await c.query(
       `UPDATE mission_progress SET claimed_at=NOW()
@@ -55,6 +58,7 @@ router.post('/missions/claim', claimLimiter, ah(async (req, res) => {
       [req.user.id, m.id, m.period, m.target]);
     if (!upd.rowCount) throw httpError(409, 'Награда недоступна или уже получена');
     const lvl = await grant(c, req.user.id, { tokens: m.tokens, xp: m.xp });
+    await S.seasonXp(c, req.user.id, m.type==='daily'?70:150);
     await notify(c, req.user.id, 'reward', 'Награда за миссию', `«${m.title}»: +${m.tokens} DT, +${m.xp} EXP`);
     const achievements = await settleAchievements(c, req.user.id);
     return { tokens: m.tokens, xp: m.xp, level: lvl.level, achievements };
@@ -151,8 +155,18 @@ router.post('/notifications/read', ah(async (req, res) => {
   res.json({ ok: true });
 }));
 router.delete('/notifications', ah(async (req, res) => {
-  await pool.query('DELETE FROM notifications WHERE telegram_id=$1 AND read=true', [req.user.id]);
+  await pool.query("DELETE FROM notifications WHERE telegram_id=$1 AND read=true AND kind<>'mail'", [req.user.id]);
   res.json({ ok: true });
+}));
+
+router.get('/mail', ah(async (req,res)=>{
+  const r=await pool.query(`SELECT id,title,body,read,created_at FROM notifications
+    WHERE telegram_id=$1 AND kind='mail' ORDER BY created_at DESC LIMIT 100`,[req.user.id]);
+  res.json(r.rows);
+}));
+router.post('/mail/read', ah(async(req,res)=>{
+  await pool.query("UPDATE notifications SET read=true WHERE telegram_id=$1 AND kind='mail' AND NOT read",[req.user.id]);
+  res.json({ok:true});
 }));
 
 // ───── match history ─────
@@ -164,7 +178,7 @@ router.get('/matches', ah(async (req, res) => {
     `SELECT id, game, score, xp_gain, token_gain, rating_change, won, stats, played_at FROM matches
      WHERE telegram_id=$1 AND ($2::text IS NULL OR game=$2) ORDER BY played_at DESC, id DESC LIMIT $3 OFFSET $4`,
     [req.user.id, game, limit, offset]);
-  res.json(r.rows.map((m) => ({ ...m, gameName: (G.GAMES[m.game] && G.GAMES[m.game].name) || m.game })));
+  res.json(r.rows.map((m) => ({ ...m, gameName: R.metadata[m.game] || G.GAMES[m.game]?.name || m.game })));
 }));
 
 module.exports = router;

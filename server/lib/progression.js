@@ -1,16 +1,19 @@
 'use strict';
-// Level curve is identical to v0.1 so existing players keep their level/EXP.
-const MAX_LEVEL = 100;
-const xpForLevel = (l) => Math.floor(100 * Math.pow(l, 1.35));
+// Старые значения уровня и текущего EXP используются без пересчёта при миграции.
+const MAX_LEVEL = 200;
+const xpForLevel = (l) => l <= 100 ? 100 + Math.floor(l * .95) : 180 + l;
 
 const RANKS = [
-  { id: 'IRON', name: 'IRON', min: 0 },
-  { id: 'SILVER', name: 'SILVER', min: 120 },
-  { id: 'GOLD', name: 'GOLD', min: 350 },
-  { id: 'PLATINUM', name: 'PLATINUM', min: 700 },
-  { id: 'DIAMOND', name: 'DIAMOND', min: 1200 },
-  { id: 'MASTER', name: 'MASTER', min: 1800 },
-  { id: 'GRANDMASTER', name: 'GRANDMASTER', min: 2500 },
+  { id: 'IRON', name: 'Железо', min: 0 },
+  { id: 'SILVER', name: 'Серебро', min: 120 },
+  { id: 'GOLD', name: 'Золото', min: 350 },
+  { id: 'PLATINUM', name: 'Платина', min: 700 },
+  { id: 'DIAMOND', name: 'Алмаз', min: 1200 },
+  { id: 'MASTER', name: 'Мастер', min: 1800 },
+  { id: 'GRANDMASTER', name: 'Грандмастер', min: 2500 },
+  ...['Орбита','Пульсар','Сингулярность','Горизонт','Титан','Атлас','Нова','Квазар','Зенит','Затмение','Полярис','Энигма','Рождение'].map(
+    (name, i) => ({ id: 'REBIRTH_' + (i + 1), name, min: 2900 + i * 375 }),
+  ),
 ];
 
 function rankFor(rating) {
@@ -49,6 +52,9 @@ const TARGETS = {
   void_drift: 2500,
   chain_blast: 1800,
   orbit_strike: 2800,
+  void_survivor: 1400, gravity_lab: 1050, time_loop: 1100, orbital_colony: 1200,
+  neon_drift: 1600, quantum_shift: 1080, abyss_explorer: 1350, circuit_architect: 1250,
+  echo_arena: 2700, terra_forge: 1400, glitch_dungeon: 1450, mirror_world: 950,
 };
 const DAILY_TOKEN_CAP = 400; // max DarkToken a player can earn from matches per UTC day
 
@@ -56,8 +62,9 @@ function computeRewards({ game, score, won, rating, tokensToday }) {
   const target = TARGETS[game] || 1000;
   const p = Math.max(0, Math.min(1.2, score / target));
   const pc = Math.min(1, p);
-  const xp = Math.round(10 + 40 * pc + (won ? 8 : 0));
-  const baseTokens = Math.round(2 + 14 * pc + (won ? 3 : 0));
+  const qualifying = won || pc >= 0.16;
+  const xp = qualifying ? Math.round(10 + 40 * pc + (won ? 8 : 0)) : 0;
+  const baseTokens = qualifying ? Math.round(2 + 14 * pc + (won ? 3 : 0)) : 0;
   const room = Math.max(0, DAILY_TOKEN_CAP - (tokensToday || 0));
   const tokens = Math.min(baseTokens, room);
   const expected = 0.35 + (Math.min(rating, 3000) / 3000) * 0.35;

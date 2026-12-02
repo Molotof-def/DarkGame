@@ -1,10 +1,10 @@
-# Render Blueprint for DARKGAMES v0.2
+# DARKGAMES 3.0 • для существующего сервиса обновите настройки вручную по README.
 services:
   - type: web
     name: darkgames
     runtime: node
     plan: free
-    buildCommand: npm install --omit=dev
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -14,12 +14,12 @@ services:
           property: connectionString
       - key: TELEGRAM_BOT_TOKEN
         sync: false
-      - key: ADMIN_TELEGRAM_IDS
+      - key: ADMIN_IDS
         sync: false
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
 databases:
   - name: darkgames-db
     plan: free

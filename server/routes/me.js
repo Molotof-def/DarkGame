@@ -1,15 +1,17 @@
 'use strict';
 const express = require('express');
+const { randomBytes } = require('node:crypto');
 const { pool, tx } = require('../db');
 const P = require('../lib/progression');
 const C = require('../lib/catalog');
 const G = require('../lib/games');
+const R = require('../lib/rebirth');
 const { ah, httpError, publicPlayer, badgesFor } = require('../lib/util');
 const { dailyStreak } = require('../lib/finalize');
-const { isAdminId } = require('../auth');
+const { isAdminId, sessionDigest } = require('../auth');
 
 const router = express.Router();
-const COLUMN = { frame: 'frame', background: 'profile_bg', title: 'title' };
+const COLUMN = { avatar:'avatar',frame:'frame',background:'profile_bg',title:'title',theme:'theme',skin:'cosmetic_skin',effect:'cosmetic_effect' };
 
 async function playerCtx(db, p) {
   const a = await db.query('SELECT achievement_id FROM player_achievements WHERE telegram_id=$1', [p.telegram_id]);
@@ -27,12 +29,17 @@ router.post('/session', ah(async (req, res) => {
   await pool.query(
     `UPDATE players SET username=$2, first_name=$3, photo_url=COALESCE($4, photo_url), last_seen=NOW() WHERE telegram_id=$1`,
     [u.id, u.username || null, u.first_name || 'Игрок', u.photo_url || null]);
-  res.json({ ok: true, startParam: u.start_param || null });
+  let token;
+  if (!u.dev && !u.restored) {
+    token = randomBytes(32).toString('hex');
+    await pool.query("INSERT INTO telegram_sessions(digest,telegram_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '6 hours')", [sessionDigest(token),u.id]);
+  }
+  res.set('Cache-Control', 'no-store').json({ ok:true,startParam:u.start_param||null,token });
 }));
 
 router.get('/me', ah(async (req, res) => {
   const id = req.user.id;
-  const p = (await pool.query('SELECT * FROM players WHERE telegram_id=$1', [id])).rows[0];
+  const p = (await pool.query("UPDATE players SET last_seen=NOW() WHERE telegram_id=$1 AND last_seen<NOW()-INTERVAL '1 minute' RETURNING *", [id])).rows[0] || req.player;
   const [unread, badges, streak] = await Promise.all([
     pool.query('SELECT COUNT(*)::int n FROM notifications WHERE telegram_id=$1 AND read=false', [id]),
     badgesFor(pool, id),
@@ -42,8 +49,10 @@ router.get('/me', ah(async (req, res) => {
     ...publicPlayer(p),
     tokens: p.dark_tokens,
     friendCode: p.friend_code,
+    favoriteGame: p.favorite_game,
+    theme: p.theme,
     inviteLink: (process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED) ? `https://t.me/${process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED}?start=f_${p.friend_code}` : null,
-    isAdmin: isAdminId(id),
+    isAdmin: !req.user.dev && isAdminId(id),
     unread: unread.rows[0].n,
     badges, streak,
     ranks: P.RANKS,
@@ -53,14 +62,15 @@ router.get('/me', ah(async (req, res) => {
 router.get('/stats', ah(async (req, res) => {
   const id = req.user.id;
   const p = (await pool.query('SELECT * FROM players WHERE telegram_id=$1', [id])).rows[0];
-  const pg = (await pool.query('SELECT game,plays,wins,best_score,total_score FROM player_games WHERE telegram_id=$1', [id])).rows;
+  const pg = (await pool.query(`SELECT g.game,g.plays,g.wins,g.best_score,g.total_score,c.unlocked FROM player_games g
+    LEFT JOIN campaign_progress c ON c.telegram_id=g.telegram_id AND c.game=g.game WHERE g.telegram_id=$1`, [id])).rows;
   const games = pg.reduce((s, r) => s + r.plays, 0);
   const wins = pg.reduce((s, r) => s + r.wins, 0);
   const total = pg.reduce((s, r) => s + Number(r.total_score), 0);
   const best = pg.reduce((s, r) => Math.max(s, r.best_score), 0);
-  const byGame = G.GAME_IDS.map((g) => {
+  const byGame = [...R.ids, ...G.GAME_IDS].map((g) => {
     const r = pg.find((x) => x.game === g);
-    return { game: g, name: G.GAMES[g].name, plays: r ? r.plays : 0, wins: r ? r.wins : 0, best: r ? r.best_score : 0, average: r && r.plays ? Math.round(Number(r.total_score) / r.plays) : 0 };
+    return { game: g, name: R.metadata[g] || G.GAMES[g].name, plays: r ? r.plays : 0, wins: r ? r.wins : 0, mastery:r?.unlocked||1, best: r ? r.best_score : 0, average: r && r.plays ? Math.round(Number(r.total_score) / r.plays) : 0 };
   });
   const ach = (await pool.query('SELECT COUNT(*)::int n FROM player_achievements WHERE telegram_id=$1', [id])).rows[0].n;
   res.json({ games, wins, winRate: games ? Math.round((wins / games) * 100) : 0, best, average: games ? Math.round(total / games) : 0, totalScore: total, level: p.level, xp: p.xp, rating: p.rating, achievements: ach, byGame });
@@ -69,14 +79,21 @@ router.get('/stats', ah(async (req, res) => {
 // Public profile card (used when tapping a leaderboard row).
 router.get('/players/:id', ah(async (req, res) => {
   if (!/^\d{1,18}$/.test(req.params.id)) throw httpError(400, 'Некорректный id');
-  const p = (await pool.query('SELECT * FROM players WHERE telegram_id=$1 AND banned=false', [req.params.id])).rows[0];
+  const p = (await pool.query(`SELECT p.* FROM players p WHERE p.telegram_id=$1 AND NOT p.banned
+    AND (p.telegram_id=$2 OR (p.privacy<>'hidden' AND NOT EXISTS
+      (SELECT 1 FROM player_blocks b WHERE (b.blocker=$1 AND b.blocked=$2) OR (b.blocker=$2 AND b.blocked=$1))))`, [req.params.id, req.user.id])).rows[0];
   if (!p) throw httpError(404, 'Игрок не найден');
-  const [badges, pg] = await Promise.all([
+  const [badges, pg, comparison] = await Promise.all([
     badgesFor(pool, p.telegram_id),
     pool.query('SELECT plays,wins,best_score FROM player_games WHERE telegram_id=$1', [p.telegram_id]),
+    pool.query(`SELECT COUNT(*) FILTER(WHERE other.telegram_id=$1)::int theirs,
+      COUNT(*) FILTER(WHERE other.telegram_id=$1 AND mine.telegram_id=$2)::int shared
+      FROM player_achievements other JOIN achievements a ON a.id=other.achievement_id AND a.active
+      LEFT JOIN player_achievements mine ON mine.achievement_id=other.achievement_id AND mine.telegram_id=$2
+      WHERE other.telegram_id=$1`,[p.telegram_id,req.user.id]),
   ]);
   const games = pg.rows.reduce((s, r) => s + r.plays, 0), wins = pg.rows.reduce((s, r) => s + r.wins, 0);
-  res.json({ ...publicPlayer(p), badges, games, wins, best: pg.rows.reduce((s, r) => Math.max(s, r.best_score), 0) });
+  res.json({ ...publicPlayer(p), gameId:p.friend_code, favoriteGame:p.favorite_game, comparison:comparison.rows[0], badges, games, wins, best: pg.rows.reduce((s, r) => Math.max(s, r.best_score), 0) });
 }));
 
 // ───── cosmetics ─────
@@ -84,7 +101,7 @@ router.get('/cosmetics', ah(async (req, res) => {
   const p = (await pool.query('SELECT * FROM players WHERE telegram_id=$1', [req.user.id])).rows[0];
   const ctx = await playerCtx(pool, p);
   const inv = new Set((await pool.query('SELECT item_type,item_id FROM inventory WHERE telegram_id=$1', [p.telegram_id])).rows.map((r) => `${r.item_type}:${r.item_id}`));
-  const equipped = { frame: p.frame, background: p.profile_bg, title: p.title };
+  const equipped = { avatar:p.avatar,frame:p.frame,background:p.profile_bg,title:p.title,theme:p.theme,skin:p.cosmetic_skin,effect:p.cosmetic_effect };
   res.json({
     tokens: p.dark_tokens, equipped,
     items: C.ITEMS.map((i) => {
@@ -130,13 +147,14 @@ async function equip(req, res) {
     const inv = new Set((await c.query('SELECT item_type,item_id FROM inventory WHERE telegram_id=$1', [p.telegram_id])).rows.map((r) => `${r.item_type}:${r.item_id}`));
     for (const [type, id] of wanted) {
       const item = C.find(type, id);
-      if (!item) throw httpError(400, 'Неизвестный предмет');
+      if (!item || !Object.hasOwn(COLUMN,type)) throw httpError(400, 'Этот предмет нельзя экипировать');
       const col = COLUMN[type];
       const current = p[col] === id;
       const owned = inv.has(`${type}:${id}`) || (item.price === 0 && C.reqMet(item, ctx));
       if (!owned && !current) throw httpError(403, 'Предмет не получен');
       await c.query(`UPDATE players SET ${col}=$2 WHERE telegram_id=$1`, [p.telegram_id, id]);
-      if (item.price === 0 && owned && item.id !== 'default' && item.id !== 'void' && item.id !== 'Новичок') {
+      await c.query('UPDATE inventory SET equipped=item_id=$3 WHERE telegram_id=$1 AND item_type=$2',[p.telegram_id,type,id]);
+      if (item.price === 0 && owned && item.id !== 'default' && item.id !== 'void' && item.id !== 'Новичок' && item.id !== 'standard') {
         await c.query('INSERT INTO inventory(telegram_id,item_id,item_type) VALUES($1,$2,$3) ON CONFLICT DO NOTHING', [p.telegram_id, id, type]);
       }
     }

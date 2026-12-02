@@ -2,6 +2,19 @@
 // Cosmetic catalog. Titles use their display text as id (v0.1 stored title text).
 // req: { level, rank (rating-based), achievement }.  price 0 + no req = free.
 const ITEMS = [
+  { id: 'avatar-telegram', type:'avatar', name:'Фото Telegram', price:0 },
+  { id: 'avatar-void', type:'avatar', name:'Пилот пустоты', price:75 },
+  { id: 'avatar-reef', type:'avatar', name:'Исследователь рифа', price:90 },
+  { id: 'rebirth', type:'theme', name:'REBIRTH', price:0 },
+  { id: 'ice', type:'theme', name:'Лёд', price:0 },
+  { id: 'ember', type:'theme', name:'Уголь', price:0 },
+  { id: 'iris', type:'theme', name:'Ирис', price:140 },
+  { id: 'standard', type:'skin', name:'Стандартный облик', price:0 },
+  { id: 'skin-neon', type:'skin', name:'Неоновая обшивка', price:130 },
+  { id: 'skin-gold', type:'skin', name:'Золотая обшивка', price:220 },
+  { id: 'standard', type:'effect', name:'Стандартный сигнал', price:0 },
+  { id: 'effect-spark', type:'effect', name:'Резонанс', price:160 },
+  { id: 'collect-station', type:'collection', name:'Знак орбитальной станции', price:110 },
   // frames (ids 'default','violet','gold' are v0.1-compatible)
   { id: 'default', type: 'frame', name: 'Standard', price: 0 },
   { id: 'violet', type: 'frame', name: 'Violet Pulse', price: 0, req: { level: 5 } },
@@ -94,7 +107,7 @@ const ITEMS = [
 ];
 const BY_ID = new Map(ITEMS.map((i) => [`${i.type}:${i.id}`, i]));
 const find = (type, id) => BY_ID.get(`${type}:${id}`) || null;
-const TYPES = ['frame', 'background', 'title'];
+const TYPES = ['avatar','frame','background','title','theme','skin','effect','collection'];
 
 // Whether the requirement is satisfied for a player context.
 function reqMet(item, ctx) {

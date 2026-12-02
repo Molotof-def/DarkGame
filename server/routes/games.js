@@ -4,6 +4,7 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { pool, tx } = require('../db');
 const G = require('../lib/games');
+const R = require('../lib/rebirth');
 const { finalizeMatch } = require('../lib/finalize');
 const { ah, httpError } = require('../lib/util');
 
@@ -14,16 +15,36 @@ const perUser = (max) => rateLimit({
   handler: (_req, res) => res.status(429).json({ error: 'Слишком много запросов, подожди минуту' }),
 });
 
-router.get('/', (_req, res) => res.json(G.GAME_IDS.map((id) => ({ id, name: G.GAMES[id].name, tagline: G.GAMES[id].tagline, icon: G.GAMES[id].icon }))));
+router.get('/', ah(async (_req, res) => {
+  const disabled = new Set((await pool.query('SELECT name FROM platform_settings WHERE NOT enabled')).rows.map((r) => r.name));
+  res.json(R.ids.map((id) => ({ id, name: R.metadata[id], enabled: !disabled.has(id) && !disabled.has('maintenance') })));
+}));
+
+router.get('/:game/progress', ah(async (req, res) => {
+  const { game } = req.params;
+  if (!Object.hasOwn(R.metadata, game)) throw httpError(404, 'Игра не найдена');
+  const r = await pool.query(`SELECT COALESCE(c.unlocked,1) unlocked,COALESCE(g.best_score,0) best,COALESCE(g.plays,0) plays
+    FROM players p LEFT JOIN campaign_progress c ON c.telegram_id=p.telegram_id AND c.game=$2
+    LEFT JOIN player_games g ON g.telegram_id=p.telegram_id AND g.game=$2 WHERE p.telegram_id=$1`, [req.user.id,game]);
+  res.json(r.rows[0]);
+}));
 
 router.post('/start', perUser(40), ah(async (req, res) => {
   const game = req.body && req.body.game;
-  if (!G.GAMES[game]) throw httpError(400, 'Неизвестная игра');
-  const { state, config } = G.createGame(game);
+  if (typeof game !== 'string') throw httpError(400, 'Неизвестная игра');
+  const isNew = Object.hasOwn(R.metadata, game);
+  if (!isNew && !Object.hasOwn(G.GAMES, game)) throw httpError(400, 'Неизвестная игра');
   const id = crypto.randomUUID();
-  await tx(async (c) => {
+  const config = await tx(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock($1::bigint)', [req.user.id]);
+    if (!isNew && (await c.query("SELECT 1 FROM platform_settings WHERE name='maintenance' AND NOT enabled")).rowCount) throw httpError(409,'Игра временно недоступна');
+    const data = isNew ? await R.start(c, req.user.id, game, req.body) : G.createGame(game);
+    if (!data) throw httpError(400, 'Некорректные параметры игры');
+    if (data.error) throw httpError(409, data.error);
+    const { state, config } = data;
     await c.query("UPDATE game_sessions SET status='voided', finished_at=NOW() WHERE telegram_id=$1 AND status='active'", [req.user.id]);
     await c.query('INSERT INTO game_sessions(id,telegram_id,game,state) VALUES($1,$2,$3,$4::jsonb)', [id, req.user.id, game, JSON.stringify(state)]);
+    return config;
   });
   res.json({ sessionId: id, game, config, ttlMs: G.SESSION_TTL_MS });
 }));
@@ -33,9 +54,14 @@ router.post('/start', perUser(40), ah(async (req, res) => {
 //   { json: {...} }    -> respond as-is (session stays active, state may be updated via fn)
 //   { result, extra }  -> finalize match and respond with summary
 async function withSession(req, res, fn) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(req.params.id)) throw httpError(404, 'Сессия не найдена');
   const out = await tx(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock($1::bigint)', [req.user.id]);
     const s = (await c.query('SELECT * FROM game_sessions WHERE id=$1 AND telegram_id=$2 FOR UPDATE', [req.params.id, req.user.id])).rows[0];
     if (!s) return { status: 404, body: { error: 'Сессия не найдена' } };
+    if (s.status === 'finished' && s.state.summary && req.body?.type === 'submit') {
+      return { status: 200, body: s.state.summary };
+    }
     if (s.status !== 'active') return { status: 409, body: { error: 'Сессия уже завершена' } };
     const startedMs = new Date(s.started_at).getTime();
     const wall = Date.now() - startedMs;
@@ -66,8 +92,18 @@ async function withSession(req, res, fn) {
       return { status: 200, body: { ok: true } };
     }
     if (r.json) return { status: r.status || 200, body: r.json };
-    const summary = await finalizeMatch(c, { userId: req.user.id, session: s, result: r.result });
-    return { status: 200, body: { ...summary, ...(r.extra || {}) } };
+    let summary;
+    if (s.game === 'neon_runner' || s.game === 'void_drift') {
+      // Эти старые аркады присылают итог без полноценной серверной симуляции.
+      summary = { ...r.result, game:s.game, xp:0, tokens:0, ratingDelta:0,
+        level:req.player.level, rating:req.player.rating, rank:require('../lib/progression').rankFor(req.player.rating).id, practice:true };
+      await c.query("UPDATE game_sessions SET status='finished', finished_at=NOW() WHERE id=$1", [s.id]);
+    } else {
+      summary = await finalizeMatch(c, { userId: req.user.id, session: s, result: r.result });
+    }
+    const body = { ...summary, ...(r.extra || {}) };
+    await c.query("UPDATE game_sessions SET state=jsonb_set(state,'{summary}',$2::jsonb) WHERE id=$1", [s.id, JSON.stringify(body)]);
+    return { status: 200, body };
   });
   res.status(out.status).json(out.body);
 }
@@ -78,6 +114,11 @@ router.post('/:id/action', perUser(120), ah(async (req, res) => {
   await withSession(req, res, async (c, s, elapsed) => {
     // Leaving a match never pays out: the session is voided and no match/reward is recorded.
     if (b.type === 'forfeit') return { voided: true };
+    if (s.state.rebirth) {
+      if (b.type !== 'submit') return { json: { error: 'Неизвестное действие' }, status: 400 };
+      const result = await R.settle(c, s, b.log, elapsed);
+      return result ? { result } : { reject: 'Сервер не подтвердил результат' };
+    }
     switch (s.game) {
       case 'cipher_zero': {
         if (b.type !== 'guess') return { reject: 'bad_action' };

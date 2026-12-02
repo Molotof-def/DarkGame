@@ -7,6 +7,7 @@
 const P = require('./progression');
 const A = require('./achievements');
 const M = require('./missions');
+const S = require('./season');
 const { dayKey, weekKey, streakFrom } = require('./dates');
 
 async function notify(c, id, kind, title, body) {
@@ -16,7 +17,7 @@ async function notify(c, id, kind, title, body) {
 // Add mission progress for the currently active missions. Returns newly completed missions.
 async function addMissionEvents(c, userId, events, now = new Date()) {
   const completed = [];
-  for (const m of M.activeMissions(now)) {
+  for (const m of await M.available(c,now)) {
     const v = events[m.metric];
     if (!v || v <= 0) continue;
     const cur = (await c.query(
@@ -77,7 +78,7 @@ async function finalizeMatch(c, { userId, session, result, now = new Date() }) {
   const pl = (await c.query('SELECT * FROM players WHERE telegram_id=$1 FOR UPDATE', [userId])).rows[0];
   const today = dayKey(now);
   const tokensToday = Number((await c.query(
-    'SELECT COALESCE(SUM(token_gain),0)::int n FROM matches WHERE telegram_id=$1 AND played_at >= $2::date', [userId, today])).rows[0].n);
+    "SELECT COALESCE(SUM(token_gain),0)::int n FROM matches WHERE telegram_id=$1 AND played_at >= ($2::date::timestamp AT TIME ZONE 'UTC')", [userId, today])).rows[0].n);
 
   const rw = P.computeRewards({ game, score: result.score, won: result.won, rating: pl.rating, tokensToday });
   const lvl = P.applyXp(pl.level, pl.xp, rw.xp);
@@ -113,6 +114,8 @@ async function finalizeMatch(c, { userId, session, result, now = new Date() }) {
 
   await c.query('UPDATE players SET xp=$2, level=$3, rating=$4, dark_tokens=dark_tokens+$5, last_seen=NOW() WHERE telegram_id=$1',
     [userId, finalLvl.xp, finalLvl.level, rating, rw.tokens + bonusTokens]);
+
+  await S.seasonXp(c, userId, rw.xp ? rw.xp * 3 + (result.won ? 35 : 0) : 0);
 
   for (const u of unlocked) await notify(c, userId, 'achievement', 'Достижение разблокировано', `${u.title}: +${u.tokens} DT`);
   if (finalLvl.level > pl.level) await notify(c, userId, 'level', 'Новый уровень', `Теперь у тебя уровень ${finalLvl.level}`);

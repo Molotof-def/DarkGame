@@ -69,7 +69,7 @@ test('bot: /start greets new and returning players and opens the web app', async
   assert.match(body.text, /Привет, <b>Ivan &lt;b&gt;<\/b>/);
   assert.strictEqual(body.reply_markup.inline_keyboard[0][0].web_app.url, base);
   body = await bot.handleUpdate(upd('/start@darkgames_bot'), { pool: old, send, base, token: 't' });
-  assert.match(body.text, /С возвращением/); assert.match(body.text, /GOLD/);
+  assert.match(body.text, /С возвращением/); assert.match(body.text, /Золото/);
   body = await bot.handleUpdate(upd('/start f_ABCD1234'), { pool: newPool, send, base, token: 't' });
   assert.strictEqual(body.reply_markup.inline_keyboard[0][0].web_app.url, base + '/?ref=f_ABCD1234');
   body = await bot.handleUpdate(upd('/start f_<evil>'), { pool: newPool, send, base, token: 't' });

@@ -5,9 +5,10 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('./db');
 const { authenticate, loadPlayer, requireAdmin } = require('./auth');
+const platform = require('./routes/platform');
 const { webhookHandler } = require('./bot');
 
-const VERSION = '0.4.0';
+const VERSION = '3.0.0';
 
 function createApp() {
   const app = express();
@@ -21,8 +22,8 @@ function createApp() {
       directives: {
         'default-src': ["'self'"],
         'script-src': ["'self'", 'https://telegram.org'],
-        'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-        'font-src': ["'self'", 'https://fonts.gstatic.com'],
+        'style-src': ["'self'", "'unsafe-inline'"],
+        'font-src': ["'self'"],
         'img-src': ["'self'", 'data:', 'https:'],
         'connect-src': ["'self'"],
         'frame-ancestors': ["'self'", 'https://web.telegram.org', 'https://*.telegram.org', 'https://telegram.org'],
@@ -50,7 +51,8 @@ function createApp() {
     windowMs: 60_000, max: Number(process.env.RATE_LIMIT_IP || 240), standardHeaders: true, legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: 'Слишком много запросов' }),
   }));
-  app.use('/api', authenticate, loadPlayer);
+  app.use('/api', (_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+  app.use('/api', authenticate);
   // Per-user limiter after authentication
   app.use('/api', rateLimit({
     windowMs: 60_000, max: Number(process.env.RATE_LIMIT_USER || 180), standardHeaders: true, legacyHeaders: false,
@@ -58,8 +60,11 @@ function createApp() {
     handler: (_req, res) => res.status(429).json({ error: 'Слишком много запросов' }),
   }));
 
+  app.use('/api', loadPlayer);
   app.use('/api/games', require('./routes/games'));
-  app.use('/api/admin', requireAdmin, require('./routes/admin'));
+  app.use('/api/admin', requireAdmin, require('./routes/admin'), platform.admin);
+  app.use('/api', platform.router);
+  app.use('/api', require('./routes/coop'));
   app.use('/api', require('./routes/me'));
   app.use('/api', require('./routes/boards'));
   app.use('/api', require('./routes/progress'));
@@ -72,10 +77,14 @@ function createApp() {
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     const status = err.status && err.status < 600 ? err.status : 500;
-    if (status >= 500) console.error(`[${_req.method} ${_req.originalUrl}]`, err.code || '', err.message, err.stack);
+    if (status >= 500) {
+      console.error(`[${_req.method} ${_req.path}]`, err.code || '', err.message);
+      pool.query('INSERT INTO platform_errors(method,status,code) VALUES($1,$2,$3)',
+        [_req.method,status,typeof err.code === 'string' ? err.code.slice(0,30) : null]).catch(() => {});
+    }
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
     const body = { error: status >= 500 ? 'Внутренняя ошибка сервера' : err.message };
-    if (status >= 500 && process.env.DEBUG_ERRORS === '1') body.detail = `${err.code || ''} ${err.message}`.trim();
+    if (status >= 500 && process.env.NODE_ENV !== 'production' && process.env.DEBUG_ERRORS === '1') body.detail = `${err.code || ''} ${err.message}`.trim();
     res.status(status).json(body);
   });
   return app;

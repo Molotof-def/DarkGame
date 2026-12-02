@@ -4,6 +4,7 @@ const rateLimit = require('express-rate-limit');
 const { pool, tx } = require('../db');
 const P = require('../lib/progression');
 const G = require('../lib/games');
+const R = require('../lib/rebirth');
 const { ah, httpError } = require('../lib/util');
 
 // Mounted behind authenticate + loadPlayer + requireAdmin (Telegram id must be in ADMIN_TELEGRAM_IDS).
@@ -23,6 +24,9 @@ router.get('/overview', ah(async (_req, res) => {
     q(`SELECT (SELECT COUNT(*) FROM players)::int players,
               (SELECT COUNT(*) FROM players WHERE last_seen > NOW() - INTERVAL '24 hours')::int active24h,
               (SELECT COUNT(*) FROM players WHERE last_seen > NOW() - INTERVAL '7 days')::int active7d,
+              (SELECT COUNT(*) FROM players WHERE last_seen > NOW() - INTERVAL '30 days')::int active30d,
+              (SELECT COUNT(*) FROM players WHERE created_at > NOW() - INTERVAL '24 hours')::int new24h,
+              (SELECT COALESCE(AVG(EXTRACT(EPOCH FROM finished_at-started_at)),0) FROM game_sessions WHERE status='finished')::int average_seconds,
               (SELECT COUNT(*) FROM players WHERE banned)::int banned,
               (SELECT COUNT(*) FROM matches)::int matches,
               (SELECT COUNT(*) FROM matches WHERE played_at > NOW() - INTERVAL '24 hours')::int matches24h,
@@ -33,7 +37,7 @@ router.get('/overview', ah(async (_req, res) => {
        FROM matches m JOIN players p ON p.telegram_id=m.telegram_id ORDER BY m.played_at DESC, m.id DESC LIMIT 15`),
     q(`SELECT s.id, s.telegram_id, p.first_name, p.username, s.game, s.reject_reason, s.finished_at
        FROM game_sessions s JOIN players p ON p.telegram_id=s.telegram_id WHERE s.status='rejected' ORDER BY s.finished_at DESC LIMIT 15`),
-    q(`SELECT to_char(d::date,'YYYY-MM-DD') day,
+    q(`SELECT to_char(d::date,'YYYY-MM-DD') AS day,
          (SELECT COUNT(*) FROM matches WHERE played_at::date=d::date)::int matches,
          (SELECT COUNT(DISTINCT telegram_id) FROM matches WHERE played_at::date=d::date)::int players
        FROM generate_series(CURRENT_DATE-6, CURRENT_DATE, interval '1 day') d ORDER BY d`),
@@ -41,7 +45,10 @@ router.get('/overview', ah(async (_req, res) => {
   const t = totals[0];
   res.json({
     totals: { ...t, tokens_in_circulation: Number(t.tokens_in_circulation) },
-    perGame: perGame.map((g) => ({ ...g, name: (G.GAMES[g.game] && G.GAMES[g.game].name) || g.game })),
+    health: { server:'up', database:'up', uptime:Math.round(process.uptime()) },
+    perGame: [...R.ids.map((game)=>perGame.find((item)=>item.game===game)||{game,plays:0,avg_score:0,best:0}),
+      ...perGame.filter((item)=>!Object.hasOwn(R.metadata,item.game))]
+      .map((g) => ({ ...g, name: R.metadata[g.game] || G.GAMES[g.game]?.name || g.game })),
     recent, rejected, daily,
   });
 }));
@@ -54,6 +61,12 @@ router.get('/players', ah(async (req, res) => {
      FROM players WHERE $1 = '' OR first_name ILIKE $2 OR username ILIKE $2 OR telegram_id::text = $1
      ORDER BY last_seen DESC LIMIT 30`, [qs, like]);
   res.json(r.rows.map((p) => ({ ...p, telegram_id: String(p.telegram_id), rank: P.rankFor(p.rating).id })));
+}));
+
+router.get('/players/:id/stats', ah(async (req,res)=>{
+  const id=idParam(req.params.id);
+  const items=await pool.query('SELECT game,plays,wins,best_score FROM player_games WHERE telegram_id=$1 ORDER BY plays DESC',[id]);
+  res.json(items.rows.map((row)=>({...row,name:R.metadata[row.game]||G.GAMES[row.game]?.name||row.game})));
 }));
 
 router.post('/players/:id/ban', ah(async (req, res) => {
@@ -94,7 +107,7 @@ router.post('/broadcast', broadcastLimiter, ah(async (req, res) => {
   const body = String((req.body && req.body.body) || '').trim().slice(0, 300);
   if (!title || !body) throw httpError(400, 'Нужны заголовок и текст');
   const n = await tx(async (c) => {
-    const r = await c.query("INSERT INTO notifications(telegram_id,kind,title,body) SELECT telegram_id,'system',$1,$2 FROM players WHERE banned=false", [title, body]);
+    const r = await c.query("INSERT INTO notifications(telegram_id,kind,title,body) SELECT telegram_id,'mail',$1,$2 FROM players WHERE banned=false", [title, body]);
     await audit(c, req.user.id, 'broadcast', null, { title, recipients: r.rowCount });
     return r.rowCount;
   });

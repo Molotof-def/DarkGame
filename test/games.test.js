@@ -113,8 +113,8 @@ test('progression: levels, ranks, rewards, caps', () => {
   let r = P.applyXp(1, 0, 100);
   assert.deepStrictEqual([r.level, r.xp], [2, 0]);
   r = P.applyXp(99, 0, 10 ** 9);
-  assert.strictEqual(r.level, 100);
-  assert.strictEqual(P.RANKS.length, 7);
+  assert.strictEqual(r.level, 200);
+  assert.strictEqual(P.RANKS.length, 20);
   assert.strictEqual(P.rankFor(119).id, 'IRON');
   assert.strictEqual(P.rankFor(2500).id, 'GRANDMASTER');
   const a = P.computeRewards({ game: 'cipher_zero', score: 1300, won: true, rating: 0, tokensToday: 0 });

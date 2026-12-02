@@ -33,3 +33,10 @@ test('tampered, wrong-token, stale and malformed initData is rejected', () => {
   assert.strictEqual(validateInitData(good, ''), null);
   assert.strictEqual(validateInitData(sign({ auth_date: now(), user: '{bad' }), TOKEN), null);
 });
+
+test('rejects duplicate fields, nonpositive IDs and fractional timestamps', () => {
+  const valid = sign({ auth_date: now(), user });
+  assert.strictEqual(validateInitData(valid + '&hash=' + new URLSearchParams(valid).get('hash'), TOKEN), null);
+  assert.strictEqual(validateInitData(sign({ auth_date: now(), user: '{"id":0}' }), TOKEN), null);
+  assert.strictEqual(validateInitData(sign({ auth_date: now() + '.5', user }), TOKEN), null);
+});
