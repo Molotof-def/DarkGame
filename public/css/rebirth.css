@@ -225,3 +225,44 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rb-game[data-game=neon_drift] [data-action=fire]{grid-column:3/5}
 .rb-game[data-game=neon_drift] [data-action=up]{border-color:#91c8bb;color:#b1ebd8}
 @media(max-width:480px){.rb-game[data-game=neon_drift] .rb-controls button{padding-inline:3px}}
+
+
+/* Library and game strip */
+.landing .page-title {font:800 clamp(1.45rem,2.4vw,2rem)/1.2 Manrope,sans-serif;letter-spacing:-.03em}
+.flight-deck {border-radius:12px}
+.flight-deck .feature {min-height:clamp(280px,31vw,440px)}
+.feature-content h2 {max-width:16ch}
+.feature-switcher {grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line)}
+.feature-switcher button {position:relative;display:grid;align-content:start;justify-items:stretch;gap:7px;padding:8px;background:var(--surf);border:0;border-bottom:3px solid transparent;text-align:left;overflow:hidden}
+.feature-switcher .cover {aspect-ratio:16/8;height:auto;opacity:.63;border-radius:4px}
+.feature-switcher span {line-height:1.15;overflow-wrap:anywhere;letter-spacing:.015em}
+.feature-switcher button:hover .cover,.feature-switcher [aria-pressed=true] .cover {opacity:1}
+.feature-switcher [aria-pressed=true] {border-bottom-color:var(--purple)}
+.feature-switcher button:focus-visible {outline-offset:-3px}
+.dashboard-side>.panel {border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:13px 10px}
+.dashboard-side {gap:0}
+.catalog-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.catalog-grid .tile-cover {aspect-ratio:2}
+.catalog-grid .tile-cover>svg {display:none}
+.catalog-grid .tile-text {border-top:0}
+.catalog-grid .game-genre {color:var(--muted)}
+.catalog-grid .game-tile:first-child {grid-column:1/-1}
+.catalog-grid .game-tile:first-child .game-tile-link {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:stretch}
+.catalog-grid .game-tile:first-child .tile-text {align-self:center}
+.catalog-grid .game-tile:first-child .tile-cover {height:100%;min-height:128px}
+.rb-rhythm {width:min(100%,680px);justify-self:center}
+.rb-rhythm .btn {font-size:1.1rem;min-height:53px}
+.rb-rhythm .btn:nth-child(1){border-color:#80dfff}.rb-rhythm .btn:nth-child(2){border-color:#bd9cff}
+.rb-rhythm .btn:nth-child(3){border-color:#fa9aca}.rb-rhythm .btn:nth-child(4){border-color:#ffd48c}
+.rb-game[data-game=glitch_dungeon] .rb-cell.wall {background:#57404c;border:1px solid #80606a}
+.rb-game[data-game=glitch_dungeon] .rb-cell.orb::before {border-radius:0;background:#e2989e}
+.rb-game[data-game=glitch_dungeon] .rb-cell.foe::after,.rb-game[data-game=glitch_dungeon] .rb-cell.boss::after {content:'';position:absolute;top:44%;width:39%;height:13%;background:#291923}
+.rb-cell.medkit::after {content:'+';color:#b4f7bd;font-weight:900}
+.rb-cell.armor::after {content:'';width:48%;aspect-ratio:1;border:2px solid #aebfe9;border-radius:2px 2px 45% 45%}
+@media(max-width:600px){
+  .catalog-grid {grid-template-columns:1fr}
+  .catalog-grid .game-tile:first-child .game-tile-link {grid-template-columns:36% minmax(0,1fr)}
+  .catalog-grid .tile-cover {aspect-ratio:auto}
+  .catalog-grid .tile-text {border-left:0}
+  .feature-switcher button {padding:5px;font-size:9px}
+}

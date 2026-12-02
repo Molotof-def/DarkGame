@@ -6,7 +6,7 @@ import { GAMES } from './catalog.mjs';
 import { storePending, forgetPending } from './pending.js';
 import { getEngine, levelCount, options } from './engine.mjs';
 
-const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',Space:'fire' };
+const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyE:'skill',Space:'fire' };
 const RHYTHM = { KeyD:'left',KeyF:'down',KeyJ:'up',KeyK:'right',ArrowLeft:'left',ArrowDown:'down',ArrowUp:'up',ArrowRight:'right' };
 const BITS = {left:1,right:2,up:4,down:8,fire:16};
 const VARIANTS = {
@@ -82,7 +82,10 @@ export async function openGame(id) {
     const action=keyboardAction(event);
     if(!action||!Object.hasOwn(engine.actions,action))return;
     event.preventDefault();
-    if(engine.realtime){held.set(event.code, BITS[action]);if(id==='echo_arena'&&!event.repeat)pulse|=BITS[action];}
+    if(engine.realtime){
+      if(id==='echo_arena'){if(!event.repeat)pulse|=BITS[action];}
+      else held.set(event.code,BITS[action]);
+    }
     else if(!event.repeat)act(action);
   }
   function up(event){held.delete(event.code);}
@@ -139,8 +142,8 @@ export async function openGame(id) {
       engine.tick(game,mask);
       addRun(mask);
       if(id==='echo_arena'){
-        const beat=game.notes.findIndex((note)=>note.t===game.tick);
-        if(beat>=0)sfx(beat%4===0?'ok':'tick');
+        const beat=game.beat && game.tick>=72 ? (game.tick-72)/game.beat : -1;
+        if(Number.isInteger(beat)&&beat>=0)sfx(beat%4===0?'ok':'tick');
         if(soundBefore!==game.hits)sfx('hit');
       }
       if(ghost?.log[ghostRun]&&!ghost.state.result){
@@ -207,7 +210,7 @@ export async function openGame(id) {
       if(v.selectors&&v.targeted?.includes(action))continue;
       const attrs={type:'button',class:'btn ghost',dataset:{action}};
       if(engine.realtime){
-        attrs.onpointerdown=(event)=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);held.set(event.pointerId,BITS[action]);if(id==='echo_arena')pulse|=BITS[action];};
+        attrs.onpointerdown=(event)=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);if(id==='echo_arena')pulse|=BITS[action];else held.set(event.pointerId,BITS[action]);};
         attrs.onpointerup=(event)=>held.delete(event.pointerId);
         attrs.onlostpointercapture=(event)=>held.delete(event.pointerId);
         attrs.onpointercancel=(event)=>held.delete(event.pointerId);
@@ -296,7 +299,7 @@ export async function openGame(id) {
       try {
         mode=modes?.value||'campaign';
         const values={difficulty:Number(choices.value),level:Number(levels.value),variant:variants?.value||'scout',mode};
-        const start=practice||mode==='free'?{ config:{...options(id,values),seed:String(Date.now()),revision:2} }:await api.post('/games/start',{game:id,...values});
+        const start=practice||mode==='free'?{ config:{...options(id,values),seed:String(Date.now()),revision:3} }:await api.post('/games/start',{game:id,...values});
         if(closing){if(start.sessionId)api.post(`/games/${start.sessionId}/action`,{type:'forfeit'}).catch(()=>{});return;}
         session=start.sessionId;config=start.config;game=engine.create(config);
         if(id==='neon_drift'&&config.ghost?.log)ghost={log:config.ghost.log,state:engine.create({...config,variant:config.ghost.variant})};
@@ -317,6 +320,8 @@ export async function openGame(id) {
       h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
       h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},description),
         h('p',{class:'game-briefing'},({
+          echo_arena:'Нажимай дорожку, когда нота пересекает линию. Две ноты рядом нужно нажать одновременно.',
+          glitch_dungeon:'Зачисти три яруса. Разведчик бьёт на расстоянии, страж ставит щит, инженер поражает несколько врагов. Способность восстанавливается на новом ярусе.',
           gravity_lab:'Смахни по полю или нажми стрелку. Сфера скользит до упора. Совмести её с кольцом выхода.',
           neon_drift:'Удерживай газ. В повороте зажми направление и дрифт. За ограждением машина теряет скорость.',
           void_survivor:'Корабль стреляет сам. Кнопка импульса отталкивает рой. Собери три кристалла, чтобы усилить корабль при активации.'

@@ -1,4 +1,4 @@
-import { api, tg } from './api.js';
+import { api, tg, hasLaunchCredentials, telegramLaunch, telegramReady } from './api.js';
 import { h, $, icon, toast, openSheet } from './ui.js';
 import { state, refreshMe } from './state.js';
 import { hub, catalog, seasonView } from './views/rebirth.js';
@@ -69,14 +69,31 @@ window.addEventListener('dg:rerender', () => go(state.tab));
 $('#bell').addEventListener('click', () => openNotifications());
 $('#gear').addEventListener('click', () => openSettings());
 
+let booting = false;
+let waitingForTelegram = false;
+window.addEventListener('dg:telegram-ready', () => {
+  if (waitingForTelegram && hasLaunchCredentials()) boot();
+});
+
 async function boot() {
+  if (booting) return;
+  booting = true;
+  waitingForTelegram = false;
   const message = h('p', {class:'sub',role:'status'}, 'Входим в аккаунт…');
   const login = h('section',{class:'panel connect-panel'},message);
   const library = h('div',{class:'page'});
   view.replaceChildren(login,library);
   catalog(library);
   const waking = setTimeout(()=>{message.textContent='Ждём ответ Render. Пока можно сыграть тренировку.';},4500);
+  let attemptedWithCredentials = false;
   try {
+    if (!hasLaunchCredentials()) {
+      let wait;
+      try {
+        await Promise.race([telegramReady, new Promise(resolve => { wait = setTimeout(resolve, 3000); })]);
+      } finally { clearTimeout(wait); }
+    }
+    attemptedWithCredentials = hasLaunchCredentials();
     const s = await api.post('/session');
     await refreshMe();
     const qref = new URLSearchParams(location.search).get('ref') || '';
@@ -92,9 +109,22 @@ async function boot() {
         }},'Отправить заявку'),h('button',{class:'btn ghost',onclick:()=>close()},'Закрыть')));
     }
   } catch (e) {
-    message.textContent = e.status === 401 ? 'Для рейтинга и сохранения открой игру через Telegram. Тренировка доступна здесь.' : e.message;
+    waitingForTelegram = e.status === 401 && !attemptedWithCredentials;
+    const hints = {
+      telegram_missing: telegramLaunch || tg?.platform && tg.platform !== 'unknown'
+        ? 'Telegram открыл страницу без данных входа. Закрой её и нажми «Играть» в чате бота.'
+        : 'Для сохранения прогресса нажми «Играть» в чате бота. Здесь доступны тренировки.',
+      telegram_invalid: 'Сервер отклонил данные входа Telegram. Открой приложение заново через «Играть» в чате бота.',
+      telegram_expired: 'Вход из Telegram устарел. Закрой окно игры и снова нажми «Играть» в чате бота.',
+      telegram_unconfigured: 'Вход Telegram не настроен на сервере. Доступны тренировки.'
+    };
+    message.textContent = hints[e.code] || e.message;
     login.append(h('button',{class:'text-button',onclick:boot},'Повторить вход'));
-  } finally { clearTimeout(waking); }
+  } finally {
+    clearTimeout(waking);
+    booting = false;
+    if (waitingForTelegram && hasLaunchCredentials()) boot();
+  }
 }
 setInterval(() => { if (!document.hidden && state.me) refreshMe().catch(() => {}); }, 60000);
 boot();

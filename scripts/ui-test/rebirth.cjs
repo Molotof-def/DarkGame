@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['VOID SURVIVOR','NEON DRIFT','GRAVITY LAB'];
+const names=['VOID SURVIVOR','NEON DRIFT','GRAVITY LAB','ECHO ARENA','GLITCH DUNGEON'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -28,8 +28,8 @@ async function main(){
       await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Игры',exact:true}).click();
       await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
-      await page.locator('.game-tile').nth(2).waitFor();
-      assert.equal(await page.locator('.game-tile').count(),3);
+      await page.locator('.game-tile').nth(4).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),5);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
       await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
     }
@@ -132,8 +132,38 @@ async function main(){
       }
       assert.deepEqual(writes,[]);
     } finally {await guest.close();}
+    if(token){
+      const late=await browser.newPage();
+      try {
+        const telegramBase='http://darkgames.test';
+        await late.route(telegramBase+'/**',async(route)=>{
+          const request=route.request();
+          const response=await fetch(base+request.url().slice(telegramBase.length),{
+            method:request.method(),headers:request.headers(),body:request.postDataBuffer()||undefined
+          });
+          const headers=Object.fromEntries(response.headers);
+          delete headers['content-encoding'];
+          delete headers['content-length'];
+          await route.fulfill({status:response.status,headers,body:Buffer.from(await response.arrayBuffer())});
+        });
+        const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),user:JSON.stringify({id:42,first_name:'Тест Telegram'}),signature:'test-signature'});
+        const key=createHmac('sha256','WebAppData').update(token).digest();
+        params.set('hash',createHmac('sha256',key).update([...params].sort().map(([k,v])=>`${k}=${v}`).join('\n')).digest('hex'));
+        await late.route('https://telegram.org/**',async(route)=>{
+          await new Promise(resolve=>setTimeout(resolve,4000));
+          await route.fulfill({contentType:'application/javascript',body:`window.Telegram={WebApp:{initData:${JSON.stringify(params.toString())},ready(){},expand(){}}};`});
+        });
+        await late.goto(telegramBase,{waitUntil:'domcontentloaded'});
+        await late.getByText('Для сохранения прогресса нажми «Играть» в чате бота. Здесь доступны тренировки.').waitFor();
+        await late.getByRole('heading',{name:'Игровой центр'}).waitFor();
+        await late.unroute('https://telegram.org/**');
+        await late.route('https://telegram.org/**',route=>route.abort());
+        await late.goto(telegramBase+'/?launch=fragment#tgWebAppData='+encodeURIComponent(params.toString()));
+        await late.getByRole('heading',{name:'Игровой центр'}).waitFor();
+      } finally {await late.close();}
+    }
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 3 игровых экрана, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 5 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 import { h, icon, avatar, bar, fmt } from '../ui.js';
 import { api } from '../api.js';
-import { state, refreshMe } from '../state.js';
+import { state } from '../state.js';
 import { SPOTLIGHT, GAMES } from '../rebirth/catalog.mjs';
 
 
@@ -52,22 +52,17 @@ export async function hub(root) {
   const me = state.me;
   const featured = h('section', { class:'feature', 'aria-label':'Игровая витрина' });
   const switcher = h('div',{class:'feature-switcher','aria-label':'Выбор игры'});
-  const summaries = {
-    void_survivor:'Собирай энергию под огнём. Импульс раздвигает рой, пока корабль перезаряжает оружие.',
-    neon_drift:'Три ночные трассы. Найди точку входа в поворот и обойди призрак своего лучшего заезда.',
-    gravity_lab:'Поверни гравитацию и отправь сферу к выходу. Впереди 50 камер, порталы и подвижные заслонки.'
-  };
   function feature(id){
-    const [name,genre,,accent] = GAMES[id];
+    const [name,,description,accent] = GAMES[id];
     featured.style.setProperty('--game-accent',accent);
     featured.replaceChildren(cover(id==='void_survivor'?'feature':id,true),
-      h('div',{class:'feature-content'},h('span',{class:'game-genre'},genre),
-        h('h2',{},name),h('p',{},summaries[id]),h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть')));
+      h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть')));
     for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
   }
   for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
-    icon(id),h('span',{},GAMES[id][0])));
+    cover(id),h('span',{},GAMES[id][0])));
   feature(SPOTLIGHT[0]);
+  root.classList.add('landing');
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');
   const season = h('div', { class: 'panel-data' }, 'Загрузка сезона…');
   const current = h('div', { class: 'quick-list' }, 'История пока пуста');
@@ -77,13 +72,10 @@ export async function hub(root) {
     h('section', { class: 'panel' }, sectionHeader('Сезон', 'Пропуск', () => nav('season')), season),
     h('section', { class: 'panel' }, sectionHeader('Задания', 'Все', () => nav('missions')), missions),
     h('section', { class: 'panel' }, sectionHeader('Друзья', 'Список', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
-  const fav = favorites();
-  const quick = [...fav].filter((id) => SPOTLIGHT.includes(id));
+  const quick = [...favorites()].filter((id) => SPOTLIGHT.includes(id));
   root.append(h('h1', { class: 'page-title' }, 'Игровой центр'),
     h('div',{class:'mobile-player'},playerPanel(me)),
     h('div', { class: 'dashboard-layout' }, h('div', { class: 'dashboard-main' }, h('div',{class:'flight-deck'},featured,switcher),
-      sectionHeader('Ещё две игры', 'Каталог', () => nav('games')),
-      h('div', { class: 'showcase' }, ...SPOTLIGHT.slice(1).map((id) => gameTile(id, null, fav))),
       h('section', { class: 'panel' }, sectionHeader('Быстрый запуск'), quick.length
         ? h('div', { class: 'quick-list' }, quick.map((id) => h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])))
         : h('p', { class: 'panel-data' }, 'Добавь игры в избранное, чтобы видеть их здесь.')),

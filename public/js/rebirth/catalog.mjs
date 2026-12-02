@@ -14,4 +14,4 @@ export const GAMES = Object.freeze({
 });
 export const GAME_IDS = Object.freeze(Object.keys(GAMES));
 
-export const SPOTLIGHT = Object.freeze(['void_survivor', 'neon_drift', 'gravity_lab']);
+export const SPOTLIGHT = Object.freeze(['void_survivor', 'neon_drift', 'gravity_lab', 'echo_arena', 'glitch_dungeon']);

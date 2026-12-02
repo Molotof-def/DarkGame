@@ -158,10 +158,33 @@ export const abyss_explorer = {
     [['Кислород',`${Math.ceil(Math.max(0,s.oxygen)/30)} с`],['Находки',s.collected.length],['Сонар',s.scanLeft],['Помехи',s.hits]]);},
 };
 
+function echoChart(rng, level, difficulty) {
+  const layouts = [[0,1,2,3],[0,2,1,3],[1,0,3,2],[0,1,3,2],[1,3,0,2]];
+  const motif = layouts[level-1];
+  const beat = 18-difficulty;
+  const notes = [];
+  for(let bar=0;bar<12;bar++){
+    const offset=Math.floor(rng(4));
+    for(let count=0;count<4;count++){
+      const t=72+(bar*4+count)*beat;
+      const lane=motif[(count+offset)%4];
+      notes.push({t,lane,hit:false});
+      if(bar>=2 && count===2 && ((bar+level)%3===0 || difficulty===3)){
+        notes.push({t:t+Math.floor(beat/2),lane:(lane+2)%4,hit:false});
+      }
+      if(bar>=4 && difficulty>=2 && count===3 && bar%3===2){
+        notes.push({t,lane:(lane+2)%4,hit:false});
+      }
+    }
+  }
+  return { level,difficulty,notes,beat,tick:0,score:0,streak:0,best:0,hits:0,misses:0,last:0,index:0,lastHit:-300,hitLanes:[-300,-300,-300,-300] };
+}
+
 export const echo_arena = {
   actions:{left:'D',down:'F',up:'J',right:'K'}, lanes:[1,8,4,2], realtime:true,maxTicks:1570,allowedMask:15,
-  create({seed,difficulty,level}){
+  create({seed,difficulty,level,revision}){
     const r=random(seed);
+    if(revision>=3) return echoChart(r,level,difficulty);
     const notes=range(42+difficulty*7).map((_,i)=>({t:68+i*(25-difficulty*3)+(i%4===3?5:0),lane:Math.floor(r(4)),hit:false}));
     return { level,difficulty,notes,tick:0,score:0,streak:0,best:0,hits:0,misses:0,last:0,index:0,lastHit:-300,hold:false };
   },
@@ -178,10 +201,11 @@ export const echo_arena = {
       const n=s.notes.slice(s.index,s.index+4).find((note)=>!note.hit&&note.lane===lane&&Math.abs(note.t-s.tick)<=window);
       if(n){
         n.hit=true;s.hits++;s.streak++;s.best=Math.max(s.best,s.streak);s.lastHit=s.tick;
+        if(s.hitLanes)s.hitLanes[lane]=s.tick;
         s.score+=Math.max(12,36-Math.abs(n.t-s.tick)*5)+Math.min(s.streak,20)*2;
       } else {s.streak=0;s.score=Math.max(0,s.score-10);}
     }
     if(s.tick>=s.notes.at(-1).t+25)outcome(s,s.hits>=s.notes.length*.65,s.score,{ level:s.level,hits:s.hits,misses:s.misses,combo:s.best });
   },
-  view(s){return scene(s,`Серия ${s.streak} · ${s.best} лучшая`,[['Точно',s.hits],['Мимо',s.misses],['Очки',s.score]]);},
+  view(s){return scene(s,`Серия ${s.streak} · ${s.best} лучшая`,[['Попадания',s.hits],['Пропуски',s.misses],['Очки',s.score]]);},
 };
