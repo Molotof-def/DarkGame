@@ -1,8 +1,8 @@
 import { h, icon, avatar, bar, fmt } from '../ui.js';
 import { api } from '../api.js';
 import { state, refreshMe } from '../state.js';
-import { GAME_IDS, GAMES } from '../rebirth/catalog.mjs';
-import { playGame, GAME_META } from '../games/shell.js';
+import { SPOTLIGHT, GAMES } from '../rebirth/catalog.mjs';
+
 
 const favorites = () => {
   try { return new Set(JSON.parse(localStorage.getItem('dg-favorites') || '[]')); }
@@ -50,11 +50,24 @@ function playerPanel(me) {
 
 export async function hub(root) {
   const me = state.me;
-  const featured = h('section', { class: 'feature' }, cover('feature', true),
-    h('div', { class: 'feature-content' }, h('span', { class: 'game-genre' }, 'Рекомендуем · Roguelite'),
-      h('h2', {}, 'VOID SURVIVOR'),
-      h('p', {}, 'Удержи последнюю линию обороны. Каждая волна меняет ход боя.'),
-      h('button', { class: 'btn rebirth-primary', onclick: () => play('void_survivor') }, icon('play'), 'Играть')));
+  const featured = h('section', { class:'feature', 'aria-label':'Игровая витрина' });
+  const switcher = h('div',{class:'feature-switcher','aria-label':'Выбор игры'});
+  const summaries = {
+    void_survivor:'Собирай энергию под огнём. Импульс раздвигает рой, пока корабль перезаряжает оружие.',
+    neon_drift:'Три ночные трассы. Найди точку входа в поворот и обойди призрак своего лучшего заезда.',
+    gravity_lab:'Поверни гравитацию и отправь сферу к выходу. Впереди 50 камер, порталы и подвижные заслонки.'
+  };
+  function feature(id){
+    const [name,genre,,accent] = GAMES[id];
+    featured.style.setProperty('--game-accent',accent);
+    featured.replaceChildren(cover(id==='void_survivor'?'feature':id,true),
+      h('div',{class:'feature-content'},h('span',{class:'game-genre'},genre),
+        h('h2',{},name),h('p',{},summaries[id]),h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть')));
+    for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
+  }
+  for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
+    icon(id),h('span',{},GAMES[id][0])));
+  feature(SPOTLIGHT[0]);
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');
   const season = h('div', { class: 'panel-data' }, 'Загрузка сезона…');
   const current = h('div', { class: 'quick-list' }, 'История пока пуста');
@@ -65,12 +78,12 @@ export async function hub(root) {
     h('section', { class: 'panel' }, sectionHeader('Задания', 'Все', () => nav('missions')), missions),
     h('section', { class: 'panel' }, sectionHeader('Друзья', 'Список', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
   const fav = favorites();
-  const quick = [...fav].filter((id) => Object.hasOwn(GAMES, id));
+  const quick = [...fav].filter((id) => SPOTLIGHT.includes(id));
   root.append(h('h1', { class: 'page-title' }, 'Игровой центр'),
     h('div',{class:'mobile-player'},playerPanel(me)),
-    h('div', { class: 'dashboard-layout' }, h('div', { class: 'dashboard-main' }, featured,
-      sectionHeader('Каталог игр', 'Все 12 игр', () => nav('games')),
-      h('div', { class: 'showcase' }, ...GAME_IDS.slice(1, 4).map((id) => gameTile(id, null, fav))),
+    h('div', { class: 'dashboard-layout' }, h('div', { class: 'dashboard-main' }, h('div',{class:'flight-deck'},featured,switcher),
+      sectionHeader('Ещё две игры', 'Каталог', () => nav('games')),
+      h('div', { class: 'showcase' }, ...SPOTLIGHT.slice(1).map((id) => gameTile(id, null, fav))),
       h('section', { class: 'panel' }, sectionHeader('Быстрый запуск'), quick.length
         ? h('div', { class: 'quick-list' }, quick.map((id) => h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])))
         : h('p', { class: 'panel-data' }, 'Добавь игры в избранное, чтобы видеть их здесь.')),
@@ -85,9 +98,9 @@ export async function hub(root) {
     api.get('/season').then((r) => { season.textContent = r.active ? `${r.active.name} · ${r.progress.level}/50` : 'Сейчас нет активного сезона'; }, () => { season.textContent = 'Не удалось загрузить сезон'; }),
     api.get('/matches').then((r) => {
       const rows = Array.isArray(r) ? r : r.matches || [];
-      const games = [...new Set(rows.map((match) => match.game))].slice(0, 5);
-      if (games.length) current.replaceChildren(...games.filter((id) => GAMES[id] || GAME_META[id]).map((id) =>
-        h('button', { class: 'text-button', onclick: () => GAMES[id] ? play(id) : playGame(id, { onExit: refreshMe }) }, icon('play'), GAMES[id]?.[0] || GAME_META[id].name)));
+      const games = [...new Set(rows.map((match) => match.game).filter(id=>SPOTLIGHT.includes(id)))].slice(0, 5);
+      if (games.length) current.replaceChildren(...games.map((id) =>
+        h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])));
     }, () => { current.textContent = 'История недоступна'; }),
     api.get('/friends').then((r) => {
       const el = right.querySelector('#friends-online');
@@ -108,19 +121,16 @@ export async function catalog(root) {
   let selected = 'all';
   const all = h('button', { class: 'btn ghost', onclick: () => change('all') }, 'Все игры');
   const starred = h('button', { class: 'btn ghost', onclick: () => change('favorites') }, 'Избранное');
-  const archive = h('button', { class: 'btn ghost', onclick: () => change('archive') }, 'Архив v0.4');
+
   function change(filter) {
     selected = filter;
-    [all, starred, archive].forEach((el, i) => el.setAttribute('aria-pressed', String(['all', 'favorites', 'archive'][i] === filter)));
-    if (filter === 'archive') {
-      list.replaceChildren(...Object.entries(GAME_META).map(([id, meta]) => h('button', { class: 'panel archive-game', onclick: () => playGame(id, { onExit: refreshMe }) }, icon(meta.icon), meta.name)));
-      return;
-    }
-    const ids = filter === 'all' ? GAME_IDS : GAME_IDS.filter((id) => fav.has(id));
+    [all, starred].forEach((el, i) => el.setAttribute('aria-pressed', String(['all', 'favorites'][i] === filter)));
+    const ids = filter === 'all' ? SPOTLIGHT : SPOTLIGHT.filter((id) => fav.has(id));
     list.replaceChildren(...(ids.length ? ids.map((id) => gameTile(id, stat.get(id), fav, filter==='favorites'?()=>change(filter):null)) : [h('p', { class: 'panel-data' }, 'Здесь появятся игры, которые ты отметил в каталоге.')]));
   }
-  root.append(h('h1', { class: 'page-title' }, 'Игры'), h('div', { class: 'catalog-filters' }, all, starred, archive), list);
+  root.append(h('h1', { class: 'page-title' }, 'Игры'), h('div', { class: 'catalog-filters' }, all, starred), list);
   change('all');
+  if (!state.me) return;
   try {
     for (const row of (await api.get('/stats')).byGame) stat.set(row.game, row);
     change(selected);

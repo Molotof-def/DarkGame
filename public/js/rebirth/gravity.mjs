@@ -2,7 +2,7 @@ import { directions, move, inside, same, range, random, outcome } from './tools.
 
 export const actions = { up: 'Вверх', left: 'Влево', down: 'Вниз', right: 'Вправо' };
 
-function shift(s, from, phase, action) {
+function shift(s, from, phase, action, trail) {
   const d = directions[action];
   const platform = s.platform?.[phase];
   let p = from, warped = false;
@@ -10,6 +10,7 @@ function shift(s, from, phase, action) {
     const next = move(p, d);
     if (!inside(next, s.w, s.h) || s.walls.some((wall) => same(wall, next)) || (platform && same(next, platform))) break;
     p = next;
+    trail?.push(p);
     if (same(p, s.target)) return p;
     if (!warped && s.portals?.some((portal) => same(portal, p))) {
       p = same(p, s.portals[0]) ? s.portals[1] : s.portals[0];
@@ -54,7 +55,8 @@ export function create({ level, difficulty }) {
 }
 export function act(s, action) {
   if (!Object.hasOwn(actions, action)) return false;
-  s.pos = shift(s, s.pos, s.phase, action);
+  s.trail = [s.pos];
+  s.pos = shift(s, s.pos, s.phase, action, s.trail);
   if (s.platform) s.phase = 1 - s.phase;
   s.moves++;
   if (same(s.pos, s.target)) outcome(s, true, 630 + s.level * 6 + (s.limit - s.moves) * 9, { level: s.level, moves: s.moves });
@@ -63,6 +65,7 @@ export function act(s, action) {
 }
 export function view(s) {
   return { cells: [
+    ...(s.trail||[]).map(p=>[p,'trace']),
     ...s.walls.map((p) => [p, 'wall']), [s.target, 'goal', 'Выход'],
     ...(s.portals || []).map((p) => [p, 'switch', 'Портал']),
     ...(s.platform ? [[s.platform[s.phase], 'wall', 'Движущаяся платформа']] : []),

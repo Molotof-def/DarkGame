@@ -17,7 +17,7 @@ const perUser = (max) => rateLimit({
 
 router.get('/', ah(async (_req, res) => {
   const disabled = new Set((await pool.query('SELECT name FROM platform_settings WHERE NOT enabled')).rows.map((r) => r.name));
-  res.json(R.ids.map((id) => ({ id, name: R.metadata[id], enabled: !disabled.has(id) && !disabled.has('maintenance') })));
+  res.json(R.spotlight.map((id) => ({ id, name: R.metadata[id], enabled: !disabled.has(id) && !disabled.has('maintenance') })));
 }));
 
 router.get('/:game/progress', ah(async (req, res) => {

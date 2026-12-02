@@ -33,6 +33,7 @@ export async function openGame(id) {
   document.body.classList.add('game-open');
   document.querySelector('#app').inert=true;
   closeButton.focus();
+  const guest = !state.me;
   let game=null,session=null,config=null,log=[],frame=0,last=0,lag=0,ended=false,closing=false,paused=false,active=false,busy=false;
   let engine;
   let held = new Map(), pulse = 0, queue=Promise.resolve(), overlay=null, mode='campaign', ghost=null, ghostRun=0, ghostTicks=0;
@@ -216,6 +217,16 @@ export async function openGame(id) {
     if(id==='echo_arena') {
       for(const key of ['left','down','up','right'])tools.append(tools.querySelector(`[data-action="${key}"]`));
     }
+    if(id==='gravity_lab'){
+      let origin;
+      boards.onpointerdown=e=>{origin=[e.clientX,e.clientY];boards.setPointerCapture(e.pointerId);};
+      boards.onpointercancel=()=>{origin=null;};
+      boards.onpointerup=e=>{
+        if(!origin)return;
+        const x=e.clientX-origin[0],y=e.clientY-origin[1];origin=null;
+        if(Math.max(Math.abs(x),Math.abs(y))>22)act(Math.abs(x)>Math.abs(y)?(x>0?'right':'left'):(y>0?'down':'up'));
+      };
+    }
     content.replaceChildren(notice,metrics,canvas||boards,tools);
     render(v);
     if(v.canvas){drawFunc(drawn,id,v,color);frame=requestAnimationFrame(loop);}
@@ -228,19 +239,23 @@ export async function openGame(id) {
       h('h2',{},response.won?'Цель достигнута':'Сессия завершена'),
       h('strong',{class:'rb-result-score'},fmt(response.score)),
       h('p',{},response.personalBest?'Личный рекорд':'Очки'),
-      h('div',{class:'result-payout'},`+${response.xp} EXP · +${response.tokens} DarkToken`),
+      h('div',{class:'result-payout'},response.practice?'Тренировка · без начисления наград':`+${response.xp} EXP · +${response.tokens} DarkToken`),
       (response.levelUp||state.me?.effect==='effect-spark'&&response.won)?h('p',{class:'rb-level-up'},response.levelUp?`Новый уровень: ${response.level}`:'Резонанс'):null,
       (response.achievements||[]).map((a)=>h('p',{},a.title)),
       h('div',{class:'row'},
         h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(id);}},'Ещё раз'),
         h('button',{class:'btn ghost',onclick:close},'К играм'))));
     haptic(response.won?'success':'light');sfx(response.won?'win':'end');
-    refreshMe().catch(()=>{});
+    if(session)refreshMe().catch(()=>{});
   }
   function finish() {
     if(ended||closing)return;
     ended=true;pauseButton.classList.add('hidden');
-    if(session)storePending(state.me.id,session,log);
+    if(!session){
+      showResult({...game.result,practice:true});
+      return;
+    }
+    storePending(state.me.id,session,log);
     const save = async () => {
       if(busy||closing)return;busy=true;
       const status=h('p',{role:'status'},'Проверяем результат…');
@@ -263,11 +278,11 @@ export async function openGame(id) {
     engine=await getEngine(id);
     if(engine.realtime)drawFunc=(await import('./draw.mjs')).canvasDraw;
     if(closing)return;
-    const info=await api.get(`/games/${id}/progress`).catch(()=>null);
+    const info=state.me ? api.get(`/games/${id}/progress`).catch(()=>null) : null;
     if(closing)return;
     const choices=h('select',{id:'rb-difficulty'},h('option',{value:1},'Лёгкая'),h('option',{value:2,selected:true},'Обычная'),h('option',{value:3},'Высокая'));
     const levels=h('select',{id:'rb-level'},Array.from({length:levelCount(id)},(_,i)=>
-      h('option',{value:i+1,disabled:i+1>(info?.unlocked||1),selected:i+1===(info?.unlocked||1)},`Этап ${i+1}`)));
+      h('option',{value:i+1,disabled:!guest&&i>0,selected:i===0},`Этап ${i+1}`)));
     const variants=VARIANTS[id]?h('select',{id:'rb-variant'},VARIANTS[id].map((title,i)=>h('option',{value:['scout','guardian','tech'][i]},title))):null;
     const modes=id==='circuit_architect'?h('select',{id:'rb-mode'},h('option',{value:'campaign'},'Кампания'),h('option',{value:'daily'},'Задача дня'),h('option',{value:'free'},'Свободная сборка')):null;
     const theme=['quantum_shift','glitch_dungeon'].includes(id)?h('input',{id:'rb-theme',type:'color',value:localStorage.getItem('dg-accent-'+id)||color,oninput:(e)=>{
@@ -275,13 +290,13 @@ export async function openGame(id) {
     }}):null;
     if(theme)screen.style.setProperty('--game-accent',theme.value);
     const feedback=h('p',{class:'sub',role:'status'});
-    const go=h('button',{class:'btn rebirth-primary',onclick:async()=>{
+    async function start(practice){
       if(busy||closing)return;
       busy=true;go.disabled=true;sfx('light');
       try {
         mode=modes?.value||'campaign';
         const values={difficulty:Number(choices.value),level:Number(levels.value),variant:variants?.value||'scout',mode};
-        const start=mode==='free'?{ config:{...options(id,values),seed:'free'} }:await api.post('/games/start',{game:id,...values});
+        const start=practice||mode==='free'?{ config:{...options(id,values),seed:String(Date.now()),revision:2} }:await api.post('/games/start',{game:id,...values});
         if(closing){if(start.sessionId)api.post(`/games/${start.sessionId}/action`,{type:'forfeit'}).catch(()=>{});return;}
         session=start.sessionId;config=start.config;game=engine.create(config);
         if(id==='neon_drift'&&config.ghost?.log)ghost={log:config.ghost.log,state:engine.create({...config,variant:config.ghost.variant})};
@@ -289,16 +304,28 @@ export async function openGame(id) {
         build();
       } catch(error){feedback.textContent=error.message;go.disabled=false;}
       finally{busy=false;}
-    }},icon('play'),'Начать');
+    }
+    const go=h('button',{class:'btn rebirth-primary',onclick:()=>start(guest)},icon('play'),guest?'Начать тренировку':'Начать');
+    const training=!guest?h('button',{class:'btn ghost',onclick:()=>start(true)},'Тренировка'):null;
+    const record=h('p',{class:'sub'});
+    info?.then(progress=>{
+      if(!progress || closing || active)return;
+      for(const entry of levels.options)entry.disabled=Number(entry.value)>progress.unlocked;
+      if(progress.best)record.textContent=`Рекорд: ${fmt(progress.best)} · Матчей: ${progress.plays}`;
+    });
     content.replaceChildren(h('section',{class:'panel rb-menu'},
       h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
       h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},description),
-        h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'),
+        h('p',{class:'game-briefing'},({
+          gravity_lab:'Смахни по полю или нажми стрелку. Сфера скользит до упора. Совмести её с кольцом выхода.',
+          neon_drift:'Удерживай газ. В повороте зажми направление и дрифт. За ограждением машина теряет скорость.',
+          void_survivor:'Корабль стреляет сам. Кнопка импульса отталкивает рой. Собери три кристалла, чтобы усилить корабль при активации.'
+        })[id]||description),h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'),
         h('div',{class:'rb-options'},
           h('label',{},'Сложность',choices),h('label',{},'Уровень',levels),
           variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,
           modes?h('label',{},'Режим',modes):null,theme?h('label',{},id==='glitch_dungeon'?'Цвет экипировки':'Цвет мира',theme):null),
-        info?.best?h('p',{class:'sub'},`Личный рекорд: ${fmt(info.best)} · Матчей: ${info.plays}`):null,go,feedback)));
+        record,go,training,feedback)));
   }
   try { await menu(); }
   catch(error) { if(!closing)content.replaceChildren(h('p',{role:'alert'},error.message)); }

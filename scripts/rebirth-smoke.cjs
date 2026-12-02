@@ -33,7 +33,7 @@ async function main(){
   const active=await a('GET','/season');
   assert.equal(active.rewards.length,50);
   await admin('GET','/admin/overview');
-  assert.equal((await a('GET','/games')).length,12);
+  assert.deepEqual((await a('GET','/games')).map(row=>row.id),(await import('../public/js/rebirth/catalog.mjs')).SPOTLIGHT);
 
   const started=await a('POST','/games/start',{game:'gravity_lab',level:1,difficulty:1});
   await b('POST',`/games/${started.sessionId}/action`,{type:'forfeit'},404);

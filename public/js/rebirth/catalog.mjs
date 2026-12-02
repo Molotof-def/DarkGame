@@ -13,3 +13,5 @@ export const GAMES = Object.freeze({
   mirror_world: ['MIRROR WORLD', 'Зеркальная головоломка', 'Управляй двумя героями одновременно и приведи их к парным выходам.', '#8de8d0', 'mirror_world'],
 });
 export const GAME_IDS = Object.freeze(Object.keys(GAMES));
+
+export const SPOTLIGHT = Object.freeze(['void_survivor', 'neon_drift', 'gravity_lab']);

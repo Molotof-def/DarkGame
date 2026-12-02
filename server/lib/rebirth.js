@@ -25,6 +25,7 @@ async function start(db, player, id, body) {
   if (enabled.rowCount) return { error: 'Игра временно недоступна' };
   if (config.mode === 'campaign' && config.level > (unlocked.rows[0]?.unlocked || 1)) return { error: 'Сначала пройди предыдущий этап' };
   config.seed = config.mode === 'daily' ? `circuit/${new Date().toISOString().slice(0,10)}` : crypto.randomUUID();
+  config.revision = 2;
   const external = { ...config };
   if (id === 'neon_drift') {
     const ghost = await db.query('SELECT variant,inputs AS log FROM race_replays WHERE telegram_id=$1 AND track=$2 AND difficulty=$3', [player,config.level,config.difficulty]);
@@ -55,4 +56,5 @@ async function settle(db, session, log, elapsed) {
   return result;
 }
 
-module.exports={ metadata,ids,start,settle };
+const spotlight = ['void_survivor','neon_drift','gravity_lab'];
+module.exports={ metadata,ids,spotlight,start,settle };

@@ -14,13 +14,17 @@ import { initGlobalFx } from './fx.js';
 import { openSettings } from './views/settings.js';
 initGlobalFx();
 
-if (tg) {
+function configureTelegram() {
+  if(!tg)return;
   try {
     tg.ready(); tg.expand();
     tg.setHeaderColor && tg.setHeaderColor('#080910');
     tg.setBackgroundColor && tg.setBackgroundColor('#080910');
   } catch (_) { /* older clients */ }
 }
+
+configureTelegram();
+window.addEventListener('dg:telegram-ready',configureTelegram);
 
 const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,
   admin: async(root) => {
@@ -66,7 +70,12 @@ $('#bell').addEventListener('click', () => openNotifications());
 $('#gear').addEventListener('click', () => openSettings());
 
 async function boot() {
-  view.replaceChildren(h('div', { class: 'center-msg', style: { position: 'static', padding: '80px 0' } }, h('div', { class: 'logo', style: { width: '56px', height: '56px', fontSize: '24px' } }, 'D'), h('div', { class: 'sub' }, 'Загрузка…')));
+  const message = h('p', {class:'sub',role:'status'}, 'Входим в аккаунт…');
+  const login = h('section',{class:'panel connect-panel'},message);
+  const library = h('div',{class:'page'});
+  view.replaceChildren(login,library);
+  catalog(library);
+  const waking = setTimeout(()=>{message.textContent='Ждём ответ Render. Пока можно сыграть тренировку.';},4500);
   try {
     const s = await api.post('/session');
     await refreshMe();
@@ -83,11 +92,9 @@ async function boot() {
         }},'Отправить заявку'),h('button',{class:'btn ghost',onclick:()=>close()},'Закрыть')));
     }
   } catch (e) {
-    view.replaceChildren(h('div', { class: 'card', style: { marginTop: '40px', textAlign: 'center' } },
-      h('h2', {}, e.status === 401 ? 'Откройте через Telegram' : e.status === 403 ? 'Доступ закрыт' : 'Не удалось загрузить'),
-      h('p', { class: 'sub', style: { margin: '8px 0 16px' } }, e.message),
-      h('button', { class: 'btn', onclick: () => boot() }, 'Повторить')));
-  }
+    message.textContent = e.status === 401 ? 'Для рейтинга и сохранения открой игру через Telegram. Тренировка доступна здесь.' : e.message;
+    login.append(h('button',{class:'text-button',onclick:boot},'Повторить вход'));
+  } finally { clearTimeout(waking); }
 }
 setInterval(() => { if (!document.hidden && state.me) refreshMe().catch(() => {}); }, 60000);
 boot();

@@ -12,13 +12,13 @@ function scene(s, caption, metrics) {
   return { canvas: true, w:W,h:H,status:caption,metrics, state:s };
 }
 export const void_survivor = {
-  actions:gridControls, realtime:true, maxTicks:1980, allowedMask:31,
-  create({seed,difficulty,variant,level}) {
+  actions:{...gridControls,fire:'Импульс'}, realtime:true, maxTicks:1980, allowedMask:31,
+  create({seed,difficulty,variant,level,revision}) {
     const [speed,hp]=ships[variant]||ships.scout;
     const rng=random(seed);
     const rocks=range(3+level).map(()=>({x:35+rng(W-70),y:35+rng(H-70),r:10+rng(11)}))
       .filter((r)=>distance(r,{x:W/2,y:H/2})>62);
-    return { rng,x:W/2,y:H/2,speed,hp,maxHp:hp,difficulty,tick:0,wave:1,foes:[],bullets:[],gems:[],rocks,
+    return { rng,revision,pulseAt:-150,x:W/2,y:H/2,speed,hp,maxHp:hp,difficulty,tick:0,wave:1,foes:[],bullets:[],gems:[],rocks,
       kills:0,energies:0,upgrades:[0,0,0], protection:0,level,boss:false,lastChoice:-1,boostUsed:false,totalHits:0,
       offer:Math.floor(rng(3)),bossType:(level+Math.floor(rng(3)))%3 };
   },
@@ -43,6 +43,16 @@ export const void_survivor = {
       for(const delta of s.upgrades[2] ? [-.18,0,.18] : [0])s.bullets.push({x:s.x,y:s.y,vx:Math.cos(base+delta)*9,vy:Math.sin(base+delta)*9});
     }
     if(s.protection)s.protection--;
+    if(s.revision>=2 && (mask&16) && !s.boostUsed && s.tick-s.pulseAt>=150){
+      s.pulseAt=s.tick;
+      for(const foe of s.foes){
+        const dist=Math.max(1,distance(s,foe));
+        if(dist>100)continue;
+        foe.x+=(foe.x-s.x)/dist*42;
+        foe.y+=(foe.y-s.y)/dist*42;
+        foe.hp--;
+      }
+    }
     if((mask&16)&&s.energies>=3&&s.lastChoice!==s.wave&&!s.boostUsed){
       s.upgrades[s.offer]++;s.energies-=3;s.lastChoice=s.wave;
       if(s.upgrades[0]>0&&s.upgrades[1]>0)s.hp=Math.min(s.maxHp,s.hp+1);
@@ -80,7 +90,7 @@ export const void_survivor = {
     }
   },
   view(s){return scene(s,`Волна ${s.wave}/5 · ${s.boss?['Смотритель','Ловчий','Фантом'][s.bossType]:'Зачистка'}`,
-    [['Здоровье',s.hp],['Энергия',s.energies],['Побеждено',s.kills],['Доступно',['Темп огня','Импульс','Рассеивание'][s.offer]]]);},
+    [['Здоровье',s.hp],['Энергия',s.energies],['Импульс',s.tick-s.pulseAt>=150?'Готов':Math.ceil((150-s.tick+s.pulseAt)/30)+' с'],['Доступно',['Темп огня','Импульс','Рассеивание'][s.offer]]]);},
 };
 
 const tracks=[

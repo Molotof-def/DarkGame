@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['VOID SURVIVOR','GRAVITY LAB','TIME LOOP','ORBITAL COLONY','NEON DRIFT','QUANTUM SHIFT','ABYSS EXPLORER','CIRCUIT ARCHITECT','ECHO ARENA','TERRA FORGE','GLITCH DUNGEON','MIRROR WORLD'];
+const names=['VOID SURVIVOR','NEON DRIFT','GRAVITY LAB'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -28,8 +28,8 @@ async function main(){
       await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Игры',exact:true}).click();
       await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
-      await page.locator('.game-tile').nth(11).waitFor();
-      assert.equal(await page.locator('.game-tile').count(),12);
+      await page.locator('.game-tile').nth(2).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),3);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
       await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
     }
@@ -107,8 +107,33 @@ async function main(){
         await page.screenshot({path:path.join(shots,`admin-${width}.png`),animations:'disabled'});
       }
     }
+    const guest=await browser.newPage();
+    try {
+      const writes=[];
+      await guest.route('https://telegram.org/**', route=>route.abort());
+      await guest.route(base+'/api/**', route=>{
+        if(!route.request().url().endsWith('/session'))writes.push(route.request().url());
+        return route.fulfill({status:503,contentType:'text/html',body:'Starting'});
+      });
+      await guest.goto(base);
+      await guest.getByText('Сервис запускается или временно недоступен. Повтори запрос.').waitFor();
+      for(const name of names){
+        await guest.getByRole('heading',{name,exact:true}).click();
+        await guest.getByRole('button',{name:'Начать тренировку'}).click();
+        await guest.locator('.rb-game-status').waitFor();
+        if(name==='GRAVITY LAB'){
+          const gravity=await import('../../public/js/rebirth/gravity.mjs');
+          for(const direction of gravity.puzzlePath(gravity.create({level:1,difficulty:2}))){
+            await guest.locator('[data-action='+direction+']').click();
+          }
+          await guest.getByText('Тренировка · без начисления наград').waitFor();
+        }
+        await guest.getByRole('button',{name:'Закрыть игру'}).click();
+      }
+      assert.deepEqual(writes,[]);
+    } finally {await guest.close();}
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 12 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 3 игровых экрана, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});

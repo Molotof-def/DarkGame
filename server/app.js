@@ -8,7 +8,7 @@ const { authenticate, loadPlayer, requireAdmin } = require('./auth');
 const platform = require('./routes/platform');
 const { webhookHandler } = require('./bot');
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 
 function createApp() {
   const app = express();
@@ -71,7 +71,7 @@ function createApp() {
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Не найдено' }));
 
   const pub = path.join(__dirname, '..', 'public');
-  app.use(express.static(pub, { maxAge: '1h', setHeaders: (res, p) => { if (p.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache'); } }));
+  app.use(express.static(pub, { maxAge: '1h', setHeaders: (res, p) => { if (/\.(?:html|m?js|css)$/.test(p)) res.setHeader('Cache-Control', 'no-cache'); } }));
   app.get('*', (_req, res) => res.sendFile(path.join(pub, 'index.html')));
 
   // eslint-disable-next-line no-unused-vars
