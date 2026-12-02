@@ -4,13 +4,20 @@ const { pool } = require('./db');
 
 // Validates Telegram WebApp initData (HMAC-SHA256 with key derived from the bot token).
 function validateInitData(initData, botToken, maxAgeSec = 86400) {
-  if (!initData || !botToken || typeof initData !== 'string' || initData.length > 8192) return null;
+  return verifyInitData(initData, botToken, maxAgeSec).user || null;
+}
+
+function verifyInitData(initData, botToken, maxAgeSec = 86400) {
+  const invalid = { code:'telegram_invalid' };
+  if (!initData) return { code:'telegram_missing' };
+  if (!botToken) return { code:'telegram_unconfigured' };
+  if (!initData || !botToken || typeof initData !== 'string' || initData.length > 8192) return invalid;
   const params = new URLSearchParams(initData);
   const names = [...params.keys()];
-  if (new Set(names).size !== names.length || names.some((name) => !/^[a-z_]+$/.test(name))) return null;
+  if (new Set(names).size !== names.length || names.some((name) => !/^[a-z_]+$/.test(name))) return invalid;
   const hash = params.get('hash');
   params.delete('hash');
-  if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return null;
+  if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) return invalid;
   const dataCheck = [...params.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`)
@@ -18,16 +25,17 @@ function validateInitData(initData, botToken, maxAgeSec = 86400) {
   const secret = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
   const calc = crypto.createHmac('sha256', secret).update(dataCheck).digest();
   const given = Buffer.from(hash, 'hex');
-  if (calc.length !== given.length || !crypto.timingSafeEqual(calc, given)) return null;
+  if (calc.length !== given.length || !crypto.timingSafeEqual(calc, given)) return invalid;
   const timestamp = params.get('auth_date') || '';
   const authDate = Number(timestamp);
   const age = Math.floor(Date.now() / 1000) - authDate;
-  if (!/^\d+$/.test(timestamp) || !Number.isSafeInteger(authDate) || age > maxAgeSec || age < -300) return null;
+  if (!/^\d+$/.test(timestamp) || !Number.isSafeInteger(authDate)) return invalid;
+  if (age > maxAgeSec || age < -300) return { code:'telegram_expired' };
   try {
     const u = JSON.parse(params.get('user'));
-    if (!u || !Number.isSafeInteger(u.id) || u.id <= 0) return null;
-    return { ...u, start_param: params.get('start_param') || null };
-  } catch (_) { return null; }
+    if (!u || !Number.isSafeInteger(u.id) || u.id <= 0) return invalid;
+    return { user:{ ...u, start_param:params.get('start_param') || null } };
+  } catch (_) { return invalid; }
 }
 
 // Development bypass needs BOTH a non-production NODE_ENV and ALLOW_DEV_AUTH=1.
@@ -37,10 +45,10 @@ const devAllowed = () => process.env.NODE_ENV !== 'production' && process.env.AL
 const sessionDigest = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
 async function authenticate(req, _res, next) {
-  const u = validateInitData(req.get('x-telegram-init-data'), process.env.TELEGRAM_BOT_TOKEN);
-  if (u) { req.user = u; return next(); }
+  const auth = verifyInitData(req.get('x-telegram-init-data'), process.env.TELEGRAM_BOT_TOKEN);
+  if (auth.user) { req.user = auth.user; return next(); }
   const bearer = req.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/i)?.[1];
-  if (bearer) {
+  if (bearer && ['telegram_missing','telegram_expired'].includes(auth.code)) {
     try {
       const session = (await pool.query(`SELECT p.telegram_id,p.first_name,p.username,p.photo_url
         FROM telegram_sessions s JOIN players p ON p.telegram_id=s.telegram_id
@@ -57,7 +65,14 @@ async function authenticate(req, _res, next) {
     req.user = { id: 100000 + n, first_name: `Тестер ${n}`, username: `tester${n}`, dev: true };
     return next();
   }
-  const err = new Error('Откройте приложение через Telegram');
+  const messages = {
+    telegram_missing:'Telegram не передал данные входа',
+    telegram_expired:'Данные входа Telegram устарели',
+    telegram_unconfigured:'Вход Telegram не настроен',
+    telegram_invalid:'Не удалось подтвердить данные входа Telegram'
+  };
+  const err = new Error(messages[auth.code]);
+  err.code = auth.code;
   err.status = 401;
   next(err);
 }

@@ -199,3 +199,35 @@ test('main catalog contains twelve bounded game modules',()=>{
   assert.equal(options('mirror_world',{difficulty:4}),null);
   assert.equal(options('gravity_lab',{mode:'daily'}),null);
 });
+
+test('the new Echo Arena charts settle through shared server replay',async()=>{
+  const id='echo_arena';
+  const engine=await getEngine(id);
+  for(const difficulty of [1,2,3]){
+    for(const level of [1,2,3,4,5]){
+      const config={...options(id,{level,difficulty}),revision:3,seed:'chart'};
+      const game=engine.create(config);
+      const log=[];
+      while(!game.result && game.tick<engine.maxTicks){
+        const mask=game.notes.filter(note=>note.t===game.tick+1).reduce((bits,note)=>bits|engine.lanes[note.lane],0);
+        if(log.at(-1)?.[0]===mask)log.at(-1)[1]++;
+        else log.push([mask,1]);
+        engine.tick(game,mask);
+      }
+      assert.equal(game.hits,game.notes.length);
+      assert.equal(game.result.won,true);
+      assert.deepEqual(await replay(id,config,log,game.tick*1000/30),game.result);
+    }
+  }
+});
+
+test('Glitch Dungeon spends ability charges and preserves older game rules',async()=>{
+  const engine=await getEngine('glitch_dungeon');
+  const current=engine.create({level:1,difficulty:2,seed:'test',variant:'guardian',revision:3});
+  const old=engine.create({level:1,difficulty:2,seed:'test',variant:'guardian',revision:2});
+  assert.equal(engine.act(old,'skill'),false);
+  assert.equal(engine.act(current,'skill'),true);
+  assert.equal(current.guard,3);
+  assert.equal(current.charge,0);
+  assert.equal(engine.act(current,'skill'),false);
+});

@@ -8,7 +8,7 @@ const { authenticate, loadPlayer, requireAdmin } = require('./auth');
 const platform = require('./routes/platform');
 const { webhookHandler } = require('./bot');
 
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 
 function createApp() {
   const app = express();
@@ -84,6 +84,7 @@ function createApp() {
     }
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
     const body = { error: status >= 500 ? 'Внутренняя ошибка сервера' : err.message };
+    if (status === 401 && err.code?.startsWith('telegram_')) body.code = err.code;
     if (status >= 500 && process.env.NODE_ENV !== 'production' && process.env.DEBUG_ERRORS === '1') body.detail = `${err.code || ''} ${err.message}`.trim();
     res.status(status).json(body);
   });
