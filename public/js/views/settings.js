@@ -1,4 +1,6 @@
 import { h, openSheet, toast, haptic } from '../ui.js';
+import { state } from '../state.js';
+import { tg } from '../api.js';
 import { settings, resetSettings } from '../settings.js';
 
 export function openSettings() {
@@ -14,7 +16,18 @@ export function openSettings() {
     settings.quality = v; [...e.target.parentNode.children].forEach((b) => b.classList.toggle('on', b === e.target)); toast(v === 'low' ? 'Графика в режиме экономии' : 'Высокое качество графики', 'ok');
   } }, n)));
   body.append(
-    h('h2', {}, 'Настройки'),
+    h('h2', {}, 'Меню'),
+    h('nav',{class:'catalog-filters','aria-label':'Дополнительные разделы'},[
+      ['missions','Задания'],['social','Друзья'],['cooperative','Совместная игра'],['news','События'],
+      ['collection','Коллекция'],['mail','Почта'],['promo','Промокод'],['account','Настройки аккаунта'],
+      ...(state.me?.isAdmin?[['admin','Администрирование']]:[]),
+    ].map(([tab,title])=>h('button',{class:'btn ghost',onclick:()=>{
+      close();window.dispatchEvent(new CustomEvent('dg:navigate',{detail:tab}));
+    }},title))),
+    tg?.requestFullscreen?h('button',{class:'btn ghost',onclick:()=>{
+      try { if(tg.isFullscreen)tg.exitFullscreen();else tg.requestFullscreen(); } catch (_) { toast('Полноэкранный режим недоступен'); }
+    }},'Полноэкранный режим'):null,
+    h('h2', {}, 'Устройство'),
     toggle('sound', 'Звук', 'Эффекты попаданий, наград и побед'),
     h('div', { class: 'setrow' }, h('div', { class: 'grow' }, h('div', { class: 'iname' }, 'Громкость'), vol)),
     toggle('haptics', 'Вибрация', 'Тактильный отклик в Telegram'),

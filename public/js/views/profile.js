@@ -1,9 +1,10 @@
 import { h, icon, avatar, rankChip, bar, fmt, toast, haptic, timeAgo, skeletons, openSheet, safeClass } from '../ui.js';
 import { api } from '../api.js';
+import { GAMES } from '../rebirth/catalog.mjs';
 import { state, refreshMe } from '../state.js';
 
 const TABS = [['overview', 'Статистика'], ['ach', 'Достижения'], ['hist', 'История'], ['shop', 'Косметика']];
-const TYPE_NAMES = { frame: 'Рамки аватара', background: 'Фоны профиля', title: 'Титулы' };
+const TYPE_NAMES = { frame: 'Рамки аватара', background: 'Фоны профиля', title:'Титулы',avatar:'Аватары',theme:'Темы',skin:'Облики',effect:'Эффекты',collection:'Коллекционные предметы' };
 
 function card(p, extra) {
   return h('div', { class: `pbg b-${safeClass(p.background)}` },
@@ -22,7 +23,11 @@ export async function profile(root) {
   const me = state.me;
   const need = me.xpNeed || 1;
   root.append(
-    card(me, h('div', { style: { marginTop: '14px' } }, bar(me.level >= 100 ? 100 : (me.xp / need) * 100), h('div', { class: 'sub mono', style: { marginTop: '6px' } }, `${fmt(me.xp)} / ${fmt(need)} EXP${me.nextRank ? ` · до ${me.nextRank.id}: ${fmt(Math.max(0, me.nextRank.at - me.rating))}` : ''}`))),
+    card(me, h('div', { style: { marginTop: '14px' } }, bar(me.level >= 200 ? 100 : (me.xp / need) * 100), h('div', { class: 'sub mono', style: { marginTop: '6px' } }, `${fmt(me.xp)} / ${fmt(need)} EXP${me.nextRank ? ` · до ${me.nextRank.id}: ${fmt(Math.max(0, me.nextRank.at - me.rating))}` : ''}`))),
+    h('div',{class:'catalog-filters',style:{margin:'8px 0'}},
+      h('span',{class:'sub'},`ID: ${me.friendCode||'—'}`),
+      h('span',{class:'sub'},me.favoriteGame?`Любимая: ${GAMES[me.favoriteGame]?.[0]||me.favoriteGame}`:null),
+      h('button',{class:'btn ghost',onclick:()=>window.dispatchEvent(new CustomEvent('dg:navigate',{detail:'collection'}))},'Коллекция')),
     h('div', { style: { height: '14px' } }), seg, h('div', { style: { height: '12px' } }), body);
   function drawSeg() { seg.replaceChildren(...TABS.map(([v, n]) => h('button', { class: v === tab ? 'on' : '', onclick: () => { tab = v; drawSeg(); load(); } }, n))); }
   async function load() {
@@ -38,7 +43,7 @@ async function overview(body) {
     h('div', { class: 'kpi' }, [['Матчей', s.games], ['Побед', s.wins], ['Винрейт', s.winRate + '%'], ['Лучший счёт', s.best], ['Средний счёт', s.average], ['Всего очков', s.totalScore], ['Рейтинг', s.rating], ['Достижений', s.achievements]]
       .map(([k, v]) => h('div', {}, h('b', {}, typeof v === 'number' ? fmt(v) : v), h('span', {}, k)))),
     h('h3', {}, 'По играм'),
-    ...s.byGame.map((g) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('div', { class: 'iname' }, g.name), h('div', { class: 'isub' }, `${g.plays} игр · ${g.wins} побед · ср. ${fmt(g.average)}`)), h('div', { class: 'val' }, g.best ? fmt(g.best) : '—'))));
+    ...s.byGame.map((g) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('div', { class: 'iname' }, g.name), h('div', { class: 'isub' }, `${g.plays} игр · ${g.wins} побед · ср. ${fmt(g.average)}${GAMES[g.game] ? ` · мастерство ${g.mastery}` : ''}`)), h('div', { class: 'val' }, g.best ? fmt(g.best) : '—'))));
 }
 
 async function ach(body) {
@@ -62,16 +67,16 @@ async function shop(body) {
   const c = await api.get('/cosmetics');
   const meNow = { ...state.me };
   const out = [h('div', { class: 'row between' }, h('span', { class: 'pill cy' }, `${fmt(c.tokens)} DT`), h('span', { class: 'sub' }, 'Нажми на предмет, чтобы надеть или купить'))];
-  for (const type of ['frame', 'background', 'title']) {
+  for (const type of Object.keys(TYPE_NAMES)) {
     out.push(h('h3', {}, TYPE_NAMES[type]));
     out.push(h('div', { class: 'shop' }, c.items.filter((i) => i.type === type).map((i) => {
       const prev = type === 'frame' ? avatar({ ...meNow, frame: i.id }, 44) : type === 'background' ? h('div', { class: `swatch pbg b-${safeClass(i.id)}`, style: { padding: 0 } }) : h('div', { class: 'swatch t' }, i.name);
-      const label = i.equipped ? 'Надето' : i.owned ? 'Надеть' : i.canBuy ? `Купить · ${i.price} DT` : i.unlockable && i.price ? `${i.price} DT` : i.req ? '🔒 ' + i.req : 'Недоступно';
+      const label = type==='collection' && i.owned ? 'В коллекции' : i.equipped ? 'Надето' : i.owned ? 'Надеть' : i.canBuy ? `Купить · ${i.price} DT` : i.unlockable && i.price ? `${i.price} DT` : i.req ? i.req : 'Недоступно';
       return h('div', { class: `shopi ${i.equipped ? 'eq' : ''}` }, type === 'title' ? prev : h('div', { class: 'swatch' }, prev), type === 'title' ? null : h('div', { class: 'iname' }, i.name),
-        h('button', { class: `btn sm ${i.owned || i.canBuy ? '' : 'ghost'} block`, disabled: i.equipped || (!i.owned && !i.canBuy), style: { fontSize: '11px' }, onclick: async () => {
+        h('button', { class: `btn sm ${i.owned || i.canBuy ? '' : 'ghost'} block`, disabled: i.equipped || (type==='collection'&&i.owned) || (!i.owned && !i.canBuy), style: { fontSize: '11px' }, onclick: async () => {
           try {
             if (!i.owned) await api.post('/cosmetics/buy', { type: i.type, id: i.id });
-            await api.post('/profile/equip', { type: i.type, id: i.id });
+            if(type !== 'collection') await api.post('/profile/equip', { type: i.type, id: i.id });
             haptic('success'); toast(`${i.name} надето`, 'ok'); await refreshMe(); window.dispatchEvent(new CustomEvent('dg:rerender'));
           } catch (e) { toast(e.message, 'err'); }
         } }, label));
@@ -85,7 +90,10 @@ export async function showPlayer(id) {
   openSheet(box);
   try {
     const p = await api.get('/players/' + id);
-    box.replaceChildren(card(p), h('div', { class: 'kpi', style: { gridTemplateColumns: 'repeat(3,1fr)' } },
+    box.replaceChildren(card(p),
+      h('p',{class:'sub'},`ID: ${p.gameId||'—'}${p.favoriteGame?` · любимая игра: ${GAMES[p.favoriteGame]?.[0]||p.favoriteGame}`:''}`),
+      p.comparison?h('p',{class:'sub'},`Достижения: ${fmt(p.comparison.theirs)} · общих с тобой: ${fmt(p.comparison.shared)}`):null,
+      h('div', { class: 'kpi', style: { gridTemplateColumns: 'repeat(3,1fr)' } },
       [['Матчей', p.games], ['Побед', p.wins], ['Лучший', p.best]].map(([k, v]) => h('div', {}, h('b', {}, fmt(v)), h('span', {}, k)))));
   } catch (e) { box.replaceChildren(h('div', { class: 'empty' }, e.message)); }
 }

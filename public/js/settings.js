@@ -42,6 +42,12 @@ export function sfx(kind) {
     case 'success': return [523, 659, 784, 1046].forEach((f, i) => tone(f, 170, 'triangle', 0.12, i * 0.09));
     case 'error': return tone(160, 220, 'sawtooth', 0.12, 0, 90);
     case 'warning': return [440, 330].forEach((f, i) => tone(f, 130, 'square', 0.07, i * 0.1));
+    case 'tap': return tone(710, 36, 'triangle', 0.06);
+    case 'tick': return tone(220, 92, 'triangle', 0.08, 0, 110);
+    case 'ok': return [110,164.81,220].forEach((f,i)=>tone(f,185,'sine',0.075,i*.024));
+    case 'hit': return tone(659.25, 115, 'sine', 0.14);
+    case 'win': return [392,493.88,587.33,783.99].forEach((f,i)=>tone(f,180,'triangle',0.1,i*.09));
+    case 'end': return tone(277.18, 230, 'triangle', 0.09, 0, 130.81);
     case 'pause': return tone(500, 80, 'sine', 0.08, 0, 330);
     default: return null;
   }

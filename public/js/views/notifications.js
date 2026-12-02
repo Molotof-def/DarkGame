@@ -1,8 +1,8 @@
-import { h, timeAgo, toast, openSheet, skeletons } from '../ui.js';
+import { h, icon, timeAgo, toast, openSheet, skeletons } from '../ui.js';
 import { api } from '../api.js';
 import { state, refreshMe } from './../state.js';
 
-const KIND = { achievement: '◆', mission: '✓', level: '★', rank: '▲', reward: '◈', friend: '☺', system: '●' };
+const KIND = { achievement:'trophy',mission:'check',level:'target',rank:'shield',reward:'gift',friend:'users',game:'games',mail:'mail',system:'reactor' };
 
 export async function openNotifications() {
   const list = h('div', { class: 'stack' }, ...skeletons(3).children);
@@ -17,7 +17,7 @@ export async function openNotifications() {
       const r = await api.get('/notifications');
       if (!r.list.length) return list.replaceChildren(h('div', { class: 'empty' }, 'Пока тихо. Здесь появятся награды, достижения и новости.'));
       list.replaceChildren(...r.list.map((n) => h('div', { class: 'item', style: n.read ? { opacity: .6 } : { borderColor: 'rgba(34,229,255,.4)' } },
-        h('div', { class: 'ach' , style: { border: 0, padding: 0, background: 'none' } }, h('div', { class: 'ai', style: { width: '36px', height: '36px' } }, KIND[n.kind] || '●')),
+        h('div', { class: 'ach' , style: { border: 0, padding: 0, background: 'none' } }, h('div', { class: 'ai', style: { width: '36px', height: '36px' } }, icon(KIND[n.kind] || 'reactor'))),
         h('div', { class: 'grow' }, h('div', { class: 'iname' }, n.title), h('div', { class: 'isub', style: { fontFamily: 'Manrope' } }, n.body)),
         h('span', { class: 'isub' }, timeAgo(n.created_at)))));
     } catch (e) { list.replaceChildren(h('div', { class: 'empty' }, e.message)); }

@@ -1,9 +1,10 @@
 import { h, avatar, rankChip, fmt, toast, skeletons, openSheet } from '../ui.js';
 import { api } from '../api.js';
 import { state } from '../state.js';
+import { GAMES as CATALOG } from '../rebirth/catalog.mjs';
 import { showPlayer } from './profile.js';
 
-const GAMES = [['', 'Все игры'], ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER'], ['pulse_echo', 'PULSE ECHO'], ['phase_lock', 'PHASE LOCK'], ['void_drift', 'VOID DRIFT'], ['chain_blast', 'CHAIN BLAST'], ['orbit_strike', 'ORBIT STRIKE']];
+const GAMES = [['', 'Все игры'], ...Object.entries(CATALOG).map(([id,v])=>[id,v[0]]), ['neon_runner', 'NEON RUNNER'], ['cipher_zero', 'CIPHER ZERO'], ['rift_navigator', 'RIFT NAVIGATOR'], ['reactor_core', 'REACTOR CORE'], ['signal_weaver', 'SIGNAL WEAVER'], ['pulse_echo', 'PULSE ECHO'], ['phase_lock', 'PHASE LOCK'], ['void_drift', 'VOID DRIFT'], ['chain_blast', 'CHAIN BLAST'], ['orbit_strike', 'ORBIT STRIKE']];
 const SCOPES = [['global', 'Глобальный'], ['weekly', 'Недельный'], ['friends', 'Друзья']];
 
 export async function board(root) {
@@ -42,7 +43,7 @@ export async function board(root) {
       h('button', { class: 'btn sm ghost', onclick: () => share() }, 'Поделиться')),
     h('div', { style: { height: '12px' } }),
     h('div', { class: 'row' }, input, h('button', { class: 'btn', onclick: async () => {
-      try { const r = await api.post('/friends/add', { code: input.value }); toast(`${r.name || 'Игрок'} теперь в друзьях`, 'ok'); input.value = ''; load(); }
+      try { const r = await api.post('/friends/add', { code: input.value }); toast(`Заявка отправлена: ${r.name || 'игрок'}`, 'ok'); input.value = ''; load(); }
       catch (e) { toast(e.message, 'err'); }
     } }, 'Добавить')));
   function share() {

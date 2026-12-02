@@ -1,12 +1,15 @@
 import { api, tg } from './api.js';
 import { h, $, icon, toast, openSheet } from './ui.js';
 import { state, refreshMe } from './state.js';
-import { home } from './views/home.js';
+import { hub, catalog, seasonView } from './views/rebirth.js';
 import { missions } from './views/missions.js';
 import { board } from './views/board.js';
 import { profile } from './views/profile.js';
 import { admin } from './views/admin.js';
+import { collection, mail, newsView, platformAccount, platformAdmin, promo } from './views/platform.js';
+import { social, cooperative } from './views/social.js';
 import { openNotifications } from './views/notifications.js';
+import { replayPending } from './rebirth/pending.js';
 import { initGlobalFx } from './fx.js';
 import { openSettings } from './views/settings.js';
 initGlobalFx();
@@ -14,43 +17,48 @@ initGlobalFx();
 if (tg) {
   try {
     tg.ready(); tg.expand();
-    tg.setHeaderColor && tg.setHeaderColor('#07070b');
-    tg.setBackgroundColor && tg.setBackgroundColor('#07070b');
+    tg.setHeaderColor && tg.setHeaderColor('#080910');
+    tg.setBackgroundColor && tg.setBackgroundColor('#080910');
   } catch (_) { /* older clients */ }
 }
 
-const VIEWS = { home, missions, board, profile, admin };
-const NAV = [['home', 'Игры', 'home'], ['missions', 'Миссии', 'target'], ['board', 'Рейтинг', 'trophy'], ['profile', 'Профиль', 'user']];
+const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,
+  admin: async(root) => {
+    if(!state.me.isAdmin){root.textContent='Доступ закрыт';return;}
+    root.append(h('h1',{class:'page-title'},'Управление DARKGAMES'));
+    const overview=h('div'),tools=h('div');root.append(overview,tools);
+    await Promise.all([admin(overview),platformAdmin(tools)]);
+  }, social, cooperative, account:platformAccount, news:newsView, collection, promo, mail };
+const NAV = [['home', 'Главная', 'home'], ['games', 'Игры', 'games'], ['season', 'Сезон', 'gift'], ['board', 'Рейтинг', 'trophy'], ['profile', 'Профиль', 'user']];
 
 const view = $('#view');
 let renderToken = 0;
 
 function drawNav() {
-  const items = NAV.slice();
-  if (state.me && state.me.isAdmin) items.push(['admin', 'Админ', 'shield']);
-  $('#nav').replaceChildren(...items.map(([id, label, ic]) => h('button', { class: state.tab === id ? 'on' : '', onclick: () => go(id) }, icon(ic), label)));
+  const items = NAV;
+  $('#nav').replaceChildren(...items.map(([id, label, ic]) => h('button', { class: state.tab === id ? 'on' : '', 'aria-current': state.tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic), label)));
 }
 async function go(tab) {
+  if (!Object.hasOwn(VIEWS, tab) || !state.me) return;
+  const token = ++renderToken;
   state.tab = tab;
   drawNav();
-  view.classList.add('leaving');
-  await new Promise((r) => setTimeout(r, 110));
-  const token = ++renderToken;
   const holder = h('div', { class: 'page' });
   view.replaceChildren(holder);
-  view.classList.remove('leaving');
   window.scrollTo({ top: 0 });
   try { await VIEWS[tab](holder); }
   catch (e) { if (token === renderToken) holder.replaceChildren(h('div', { class: 'empty' }, e.message || 'Ошибка загрузки')); }
 }
 function paintTop() {
   const me = state.me; if (!me) return;
+  document.documentElement.dataset.theme = me.theme || 'rebirth';
   const el = $('#tokens');
   const prev = Number(el.dataset.v || me.tokens);
   el.textContent = me.tokens.toLocaleString('ru-RU'); el.dataset.v = me.tokens;
   if (me.tokens > prev) { const w = el.closest('.wallet'); w.classList.remove('bump'); void w.offsetWidth; w.classList.add('bump'); }
   $('#bellDot').classList.toggle('hidden', !me.unread);
 }
+window.addEventListener('dg:navigate', (event) => go(event.detail));
 window.addEventListener('dg:me', paintTop);
 window.addEventListener('dg:refresh', () => { refreshMe().catch(() => {}); });
 window.addEventListener('dg:rerender', () => go(state.tab));
@@ -63,11 +71,17 @@ async function boot() {
     const s = await api.post('/session');
     await refreshMe();
     const qref = new URLSearchParams(location.search).get('ref') || '';
-    const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || s.startParam || qref;
-    if (/^f_[A-Za-z0-9]{4,12}$/.test(sp)) {
-      try { await api.post('/friends/add', { code: sp }); toast('Друг добавлен', 'ok'); } catch (_) { /* already friends / own link */ }
+    const sp = s.startParam || qref;
+    drawNav(); go(location.pathname === '/admin' && state.me?.isAdmin ? 'admin' : 'home');
+    const pending = await replayPending(state.me.id);
+    if(pending){toast(`Результат сохранён: ${pending.score} очков`,'ok');refreshMe().catch(()=>{});}
+    if (/^f_[A-Za-z0-9]{4,12}$/.test(sp) && sp.slice(2)!==state.me.friendCode) {
+      const close=openSheet(h('div',{class:'stack'},h('h2',{},'Приглашение в друзья'),h('p',{class:'sub'},`Игровой ID: ${sp.slice(2)}`),
+        h('button',{class:'btn rebirth-primary',onclick:async()=>{
+          try{await api.post('/friends/add',{code:sp});toast('Заявка отправлена','ok');close();}
+          catch(error){toast(error.message,'err');}
+        }},'Отправить заявку'),h('button',{class:'btn ghost',onclick:()=>close()},'Закрыть')));
     }
-    drawNav(); go('home');
   } catch (e) {
     view.replaceChildren(h('div', { class: 'card', style: { marginTop: '40px', textAlign: 'center' } },
       h('h2', {}, e.status === 401 ? 'Откройте через Telegram' : e.status === 403 ? 'Доступ закрыт' : 'Не удалось загрузить'),

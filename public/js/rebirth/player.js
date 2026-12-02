@@ -1,0 +1,305 @@
+import { api, tg } from '../api.js';
+import { h, icon, fmt, haptic } from '../ui.js';
+import { settings, sfx, dprCap } from '../settings.js';
+import { refreshMe, state } from '../state.js';
+import { GAMES } from './catalog.mjs';
+import { storePending, forgetPending } from './pending.js';
+import { getEngine, levelCount, options } from './engine.mjs';
+
+const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',Space:'fire' };
+const RHYTHM = { KeyD:'left',KeyF:'down',KeyJ:'up',KeyK:'right',ArrowLeft:'left',ArrowDown:'down',ArrowUp:'up',ArrowRight:'right' };
+const BITS = {left:1,right:2,up:4,down:8,fire:16};
+const VARIANTS = {
+  void_survivor: ['Разведчик','Защитник','Техник'],
+  neon_drift: ['Контур','Ударник','Стрела'],
+  abyss_explorer: ['Батискаф','Бронированный','Скоростной'],
+  glitch_dungeon: ['Следопыт','Страж','Инженер'],
+};
+const names = { 'up':'↑',down:'↓',left:'←',right:'→' };
+let open = false;
+
+export async function openGame(id) {
+  if(open||!Object.hasOwn(GAMES,id))return;
+  open=true;
+  const [name,genre,description,baseColor]=GAMES[id];
+  const color=state.me?.skin==='skin-gold'?'#f8cb86':state.me?.skin==='skin-neon'?'#98f8ea':baseColor;
+  const previous = document.activeElement;
+  const screen = h('div',{class:'rb-game',role:'dialog','aria-modal':'true','aria-label':name,tabindex:-1,style:{'--game-accent':color},dataset:{game:id}});
+  const content = h('div',{class:'rb-game-content'});
+  const closeButton = h('button',{class:'icon-btn','aria-label':'Закрыть игру',onclick:close},icon('close'));
+  const pauseButton = h('button',{class:'icon-btn hidden','aria-label':'Пауза',onclick:pause},icon('pause'));
+  screen.append(h('header',{class:'rb-game-header'},h('div',{class:'row'},closeButton,h('strong',{},name)),pauseButton),content);
+  document.querySelector('#gameRoot').append(screen);
+  document.body.classList.add('game-open');
+  document.querySelector('#app').inert=true;
+  closeButton.focus();
+  let game=null,session=null,config=null,log=[],frame=0,last=0,lag=0,ended=false,closing=false,paused=false,active=false,busy=false;
+  let engine;
+  let held = new Map(), pulse = 0, queue=Promise.resolve(), overlay=null, mode='campaign', ghost=null, ghostRun=0, ghostTicks=0;
+  let canvas, drawn, notice, metrics, boards, tools, selected=null;
+  let drawFunc;
+  const gameKey = id==='echo_arena'?RHYTHM:KEY;
+  const cleanup = () => {
+    cancelAnimationFrame(frame);
+    document.removeEventListener('keydown',down);
+    document.removeEventListener('keyup',up);
+    window.removeEventListener('blur',blur);
+    document.removeEventListener('visibilitychange',visibility);
+    try { tg?.BackButton?.offClick(close); tg?.BackButton?.hide(); tg?.enableVerticalSwipes?.(); } catch (_) { /* Telegram ancien. */ }
+    screen.remove();document.body.classList.remove('game-open');document.querySelector('#app').inert=false;
+    if(previous?.isConnected)previous.focus();
+    open=false;
+  };
+  function close() {
+    if(closing)return;
+    closing=true;
+    const old = session;
+    cleanup();
+    if(old&&!ended)queue.then(()=>api.post(`/games/${old}/action`,{type:'forfeit'})).catch(()=>{});
+  }
+  function keyboardAction(event){
+    if(event.code==='Escape'){
+      event.preventDefault();
+      if(paused)resume(); else if(active&&!ended)pause(); else close();
+      return null;
+    }
+    if(!active||paused||ended||event.target.matches('input,select,textarea'))return null;
+    if(event.code==='Space'&&event.target.closest('button'))return null;
+    return gameKey[event.code]||null;
+  }
+  function down(event) {
+    if(event.code==='Tab'){
+      const scope=overlay||screen;
+      const controls=[...scope.querySelectorAll('button:not(:disabled),input,select')].filter((el)=>el.offsetParent);
+      if(!controls.length)return;
+      const edge=event.shiftKey?controls.at(-1):controls[0];
+      if(!controls.includes(document.activeElement)||document.activeElement===(event.shiftKey?controls[0]:controls.at(-1))){
+        event.preventDefault();edge.focus();
+      }
+      return;
+    }
+    const action=keyboardAction(event);
+    if(!action||!Object.hasOwn(engine.actions,action))return;
+    event.preventDefault();
+    if(engine.realtime){held.set(event.code, BITS[action]);if(id==='echo_arena'&&!event.repeat)pulse|=BITS[action];}
+    else if(!event.repeat)act(action);
+  }
+  function up(event){held.delete(event.code);}
+  function blur(){held.clear();if(active&&!ended)pause();}
+  function visibility(){if(document.hidden)blur();}
+  document.addEventListener('keydown',down);
+  document.addEventListener('keyup',up);
+  window.addEventListener('blur',blur);
+  document.addEventListener('visibilitychange',visibility);
+  try { tg?.BackButton?.onClick(close); tg?.BackButton?.show(); tg?.disableVerticalSwipes?.(); } catch (_) { /* Версия клиента. */ }
+
+  function pause() {
+    if(paused||ended||!active)return;
+    paused=true;pulse=0;held.clear();cancelAnimationFrame(frame);
+    if(session)queue=queue.catch(()=>{}).then(()=>api.post(`/games/${session}/action`,{type:'pause'}));
+    queue.catch(()=>{});
+    overlay=h('div',{class:'rb-pause'},h('section',{class:'panel'},
+      h('h2',{},'Пауза'),h('button',{class:'btn rebirth-primary',onclick:resume},'Продолжить'),
+      h('button',{class:'btn ghost',onclick:close},'Выйти')));
+    screen.append(overlay);overlay.querySelector('button').focus();
+  }
+  async function resume() {
+    if(!paused||busy)return;
+    busy=true;
+    if(session)queue=queue.catch(()=>{}).then(()=>api.post(`/games/${session}/action`,{type:'resume'}));
+    try { await queue; }
+    catch(error) { overlay.querySelector('h2').textContent=error.message; busy=false; return; }
+    busy=false;
+    if(closing)return;
+    paused=false;overlay.remove();overlay=null;last=0;lag=0;screen.focus();
+    if(engine.realtime)frame=requestAnimationFrame(loop);
+  }
+  function act(action,index) {
+    if(!active||paused||ended)return;
+    if(engine.act(game,action,index)){
+      if(session)log.push(index===undefined?[action]:[action,index]);
+      sfx('tap');render();
+      if(game.result)finish();
+    }
+  }
+  function addRun(mask) {
+    if(log.at(-1)?.[0]===mask)log.at(-1)[1]++;
+    else log.push([mask,1]);
+  }
+  function loop(now) {
+    if(paused||ended||closing)return;
+    if(!last)last=now;
+    lag+=Math.min(160,now-last);last=now;
+    const step=1000/30;
+    while(lag>=step&&!game.result){
+      lag-=step;
+      let mask=pulse;pulse=0;for(const bit of held.values())mask|=bit;
+      const soundBefore=game.hits;
+      engine.tick(game,mask);
+      addRun(mask);
+      if(id==='echo_arena'){
+        const beat=game.notes.findIndex((note)=>note.t===game.tick);
+        if(beat>=0)sfx(beat%4===0?'ok':'tick');
+        if(soundBefore!==game.hits)sfx('hit');
+      }
+      if(ghost?.log[ghostRun]&&!ghost.state.result){
+        const [ghostMask, length]=ghost.log[ghostRun];
+        engine.tick(ghost.state,ghostMask);
+        if(++ghostTicks===length){ghostRun++;ghostTicks=0;}
+      }
+    }
+    const v=engine.view(game);
+    if(ghost)v.state.ghost=ghost.state;
+    drawFunc(drawn,id,v,color);
+    if(game.tick%5<2)render(v);
+    if(game.result)finish();else frame=requestAnimationFrame(loop);
+  }
+  function board(v) {
+    const layer=new Map();
+    for(const cell of v.cells)layer.set(cell[0][1]*v.w+cell[0][0],cell);
+    const grid=h('div',{class:'rb-board',style:{'--cols':v.w},'aria-label':'Игровое поле'});
+    for(let i=0;i<v.w*v.h;i++){
+      const [pos,kind,label]=layer.get(i)||[];
+      const tileClass=`rb-cell ${kind||'empty-cell'}`;
+      if(v.targeted)grid.append(h('button',{class:tileClass,'aria-label':`Клетка ${i+1}: ${label||'свободно'}`,onclick:()=>act(selected||v.targeted[0],i)}));
+      else grid.append(h('span',{class:tileClass,title:label,className:undefined,'aria-label':label},kind==='loot'?'◆':null));
+    }
+    return grid;
+  }
+  function render(v=engine.view(game)) {
+    if(notice.textContent!==v.status)notice.textContent=v.status;
+    const signature=JSON.stringify(v.metrics||[]);
+    if(metrics.dataset.signature!==signature){
+      metrics.dataset.signature=signature;
+      metrics.replaceChildren(...(v.metrics||[]).map(([label,value])=>h('div',{},h('dt',{},label),h('dd',{},value))));
+    }
+    if(!v.canvas){
+      const activeEl=document.activeElement;
+      const index=[...boards.querySelectorAll('button')].indexOf(activeEl);
+      const before=[];
+      if(v.briefing)before.push(h('p',{class:'game-briefing'},v.briefing));
+      if(v.station)before.push(h('div',{class:'orbital-layout'},v.station.map(([label,mark,count])=>
+        h('div',{class:`orbital-module ${count?'active':''}`}, icon(mark),h('strong',{},count||'—'),h('span',{},label)))));
+      boards.replaceChildren(...before,...(v.boards|| (v.cells?[v]:[])).map(board),
+        ...(v.selectors||[]).map(({action,index,label})=>h('button',{class:'btn ghost',onclick:()=>act(action,index)},label)));
+      if(index>=0)boards.querySelectorAll('button')[index]?.focus({preventScroll:true});
+      for(const button of tools.children){
+        const action=button.dataset.action;
+        button.disabled=Boolean(v.enabled&&!v.enabled.includes(action));
+        if(v.targeted?.includes(action))button.setAttribute('aria-pressed',String((selected||v.targeted[0])===action));
+      }
+    }
+  }
+  function build() {
+    notice=h('p',{class:'rb-game-status',role:'status'});
+    metrics=h('dl',{class:'rb-metrics'});
+    boards=h('div',{class:'rb-boards'});
+    tools=h('div',{class:`rb-controls ${id==='echo_arena'?'rb-rhythm':''}`});
+    const v=engine.view(game);
+    if(v.canvas){
+      const dpr=dprCap();
+      canvas=h('canvas',{class:'rb-canvas',width:Math.round(v.w*dpr),height:Math.round(v.h*dpr),'aria-label':`Поле ${name}`});
+      drawn=canvas.getContext('2d');
+      drawn.scale(dpr,dpr);
+    }
+    for(const [action,label] of Object.entries(engine.actions)){
+      if(v.selectors&&v.targeted?.includes(action))continue;
+      const attrs={type:'button',class:'btn ghost',dataset:{action}};
+      if(engine.realtime){
+        attrs.onpointerdown=(event)=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);held.set(event.pointerId,BITS[action]);if(id==='echo_arena')pulse|=BITS[action];};
+        attrs.onpointerup=(event)=>held.delete(event.pointerId);
+        attrs.onlostpointercapture=(event)=>held.delete(event.pointerId);
+        attrs.onpointercancel=(event)=>held.delete(event.pointerId);
+      } else attrs.onclick=()=>{if(v.targeted?.includes(action)){selected=action;render();}else act(action);};
+      tools.append(h('button',attrs,names[action]&&id!=='echo_arena'?`${names[action]} ${label}`:label));
+    }
+    if(id==='echo_arena') {
+      for(const key of ['left','down','up','right'])tools.append(tools.querySelector(`[data-action="${key}"]`));
+    }
+    content.replaceChildren(notice,metrics,canvas||boards,tools);
+    render(v);
+    if(v.canvas){drawFunc(drawn,id,v,color);frame=requestAnimationFrame(loop);}
+    if(!v.canvas)notice.setAttribute('aria-live','polite');else notice.setAttribute('aria-live','off');
+    closeButton.blur();screen.tabIndex=-1;screen.focus();
+  }
+  function showResult(response) {
+    if(closing)return;
+    content.replaceChildren(h('section',{class:'panel rb-result'},
+      h('h2',{},response.won?'Цель достигнута':'Сессия завершена'),
+      h('strong',{class:'rb-result-score'},fmt(response.score)),
+      h('p',{},response.personalBest?'Личный рекорд':'Очки'),
+      h('div',{class:'result-payout'},`+${response.xp} EXP · +${response.tokens} DarkToken`),
+      (response.levelUp||state.me?.effect==='effect-spark'&&response.won)?h('p',{class:'rb-level-up'},response.levelUp?`Новый уровень: ${response.level}`:'Резонанс'):null,
+      (response.achievements||[]).map((a)=>h('p',{},a.title)),
+      h('div',{class:'row'},
+        h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(id);}},'Ещё раз'),
+        h('button',{class:'btn ghost',onclick:close},'К играм'))));
+    haptic(response.won?'success':'light');sfx(response.won?'win':'end');
+    refreshMe().catch(()=>{});
+  }
+  function finish() {
+    if(ended||closing)return;
+    ended=true;pauseButton.classList.add('hidden');
+    if(session)storePending(state.me.id,session,log);
+    const save = async () => {
+      if(busy||closing)return;busy=true;
+      const status=h('p',{role:'status'},'Проверяем результат…');
+      content.replaceChildren(status);
+      try {
+        await queue.catch(()=>{});
+        const data=await api.post(`/games/${session}/action`,{type:'submit',log});
+        forgetPending(session);
+        showResult(data);
+      } catch(error) {
+        if(closing)return;
+        status.textContent=error.message;
+        content.append(h('button',{class:'btn rebirth-primary',onclick:save},'Повторить отправку'));
+      } finally {busy=false;}
+    };
+    save();
+  }
+  async function menu() {
+    content.replaceChildren(h('p',{role:'status'},'Загрузка игры…'));
+    engine=await getEngine(id);
+    if(engine.realtime)drawFunc=(await import('./draw.mjs')).canvasDraw;
+    if(closing)return;
+    const info=await api.get(`/games/${id}/progress`).catch(()=>null);
+    if(closing)return;
+    const choices=h('select',{id:'rb-difficulty'},h('option',{value:1},'Лёгкая'),h('option',{value:2,selected:true},'Обычная'),h('option',{value:3},'Высокая'));
+    const levels=h('select',{id:'rb-level'},Array.from({length:levelCount(id)},(_,i)=>
+      h('option',{value:i+1,disabled:i+1>(info?.unlocked||1),selected:i+1===(info?.unlocked||1)},`Этап ${i+1}`)));
+    const variants=VARIANTS[id]?h('select',{id:'rb-variant'},VARIANTS[id].map((title,i)=>h('option',{value:['scout','guardian','tech'][i]},title))):null;
+    const modes=id==='circuit_architect'?h('select',{id:'rb-mode'},h('option',{value:'campaign'},'Кампания'),h('option',{value:'daily'},'Задача дня'),h('option',{value:'free'},'Свободная сборка')):null;
+    const theme=['quantum_shift','glitch_dungeon'].includes(id)?h('input',{id:'rb-theme',type:'color',value:localStorage.getItem('dg-accent-'+id)||color,oninput:(e)=>{
+      screen.style.setProperty('--game-accent',e.target.value);localStorage.setItem('dg-accent-'+id,e.target.value);
+    }}):null;
+    if(theme)screen.style.setProperty('--game-accent',theme.value);
+    const feedback=h('p',{class:'sub',role:'status'});
+    const go=h('button',{class:'btn rebirth-primary',onclick:async()=>{
+      if(busy||closing)return;
+      busy=true;go.disabled=true;sfx('light');
+      try {
+        mode=modes?.value||'campaign';
+        const values={difficulty:Number(choices.value),level:Number(levels.value),variant:variants?.value||'scout',mode};
+        const start=mode==='free'?{ config:{...options(id,values),seed:'free'} }:await api.post('/games/start',{game:id,...values});
+        if(closing){if(start.sessionId)api.post(`/games/${start.sessionId}/action`,{type:'forfeit'}).catch(()=>{});return;}
+        session=start.sessionId;config=start.config;game=engine.create(config);
+        if(id==='neon_drift'&&config.ghost?.log)ghost={log:config.ghost.log,state:engine.create({...config,variant:config.ghost.variant})};
+        active=true;pauseButton.classList.remove('hidden');
+        build();
+      } catch(error){feedback.textContent=error.message;go.disabled=false;}
+      finally{busy=false;}
+    }},icon('play'),'Начать');
+    content.replaceChildren(h('section',{class:'panel rb-menu'},
+      h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
+      h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},description),
+        h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'),
+        h('div',{class:'rb-options'},
+          h('label',{},'Сложность',choices),h('label',{},'Уровень',levels),
+          variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,
+          modes?h('label',{},'Режим',modes):null,theme?h('label',{},id==='glitch_dungeon'?'Цвет экипировки':'Цвет мира',theme):null),
+        info?.best?h('p',{class:'sub'},`Личный рекорд: ${fmt(info.best)} · Матчей: ${info.plays}`):null,go,feedback)));
+  }
+  try { await menu(); }
+  catch(error) { if(!closing)content.replaceChildren(h('p',{role:'alert'},error.message)); }
+}

@@ -85,7 +85,7 @@ export async function playGame(gameId, { onExit } = {}) {
     if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
     screen.remove();
     document.body.style.overflow = '';
-    if (tg) { try { tg.enableVerticalSwipes && tg.enableVerticalSwipes(); tg.BackButton && tg.BackButton.hide(); } catch (_) {} }
+    if (tg) { try { tg.enableVerticalSwipes && tg.enableVerticalSwipes(); tg.BackButton?.offClick(requestExit); tg.BackButton?.hide(); } catch (_) {} }
     active = null;
   }
   async function exit() {
@@ -117,8 +117,10 @@ export async function playGame(gameId, { onExit } = {}) {
     let s;
     try { s = await api.post('/games/start', { game: gameId }); }
     catch (e) { body.replaceChildren(errBox(e.message, () => start(), () => exit())); return; }
+    if (st.exiting) { api.post(`/games/${s.sessionId}/action`, { type:'forfeit' }).catch(() => {}); return; }
     st.session = s.sessionId; st.finished = false; st.started = false;
     const mod = await meta.load();
+    if (st.exiting) return;
     body.replaceChildren();
     const countdown = async () => {
       for (const n of ['3', '2', '1']) {
@@ -148,7 +150,7 @@ export async function playGame(gameId, { onExit } = {}) {
       onPause: (fn) => { st.pauseHook = fn; },
     };
     let began = false;
-    function begin() { if (began) return; began = true; st.started = true; pauseBtn.classList.remove('hidden'); st.cleanup = mod.mount(ctx) || null; }
+    function begin() { if (began || st.exiting) return; began = true; st.started = true; pauseBtn.classList.remove('hidden'); st.cleanup = mod.mount(ctx) || null; }
   }
 
   function showResult(r) {
@@ -157,7 +159,7 @@ export async function playGame(gameId, { onExit } = {}) {
     const card = h('div', { class: 'rcard' },
       h('div', { class: 'verdict ' + (r.won ? 'win' : ''), style: { color: r.won ? 'var(--green)' : 'var(--muted)' } }, verdict),
       big,
-      r.personalBest ? h('div', { class: 'pill gd' }, 'НОВЫЙ РЕКОРД') : h('div', { class: 'sub' }, 'очков'),
+      r.practice ? h('div',{class:'sub'},'Тренировочный матч · без наград') : r.personalBest ? h('div', { class: 'pill gd' }, 'НОВЫЙ РЕКОРД') : h('div', { class: 'sub' }, 'очков'),
       h('div', { class: 'rgrid' },
         h('div', {}, h('b', { style: { color: 'var(--purple)' } }, '+' + r.xp), h('span', {}, 'EXP')),
         h('div', {}, h('b', { style: { color: 'var(--cyan)' } }, '+' + r.tokens), h('span', {}, 'DT')),
@@ -182,7 +184,7 @@ export async function playGame(gameId, { onExit } = {}) {
     listenersOff(); window.removeEventListener('keydown', onEsc);
     if (st.cleanup) { try { st.cleanup(); } catch (_) {} st.cleanup = null; }
     screen.remove(); document.body.style.overflow = ''; active = null;
-    if (tg && tg.BackButton) { try { tg.BackButton.hide(); } catch (_) {} }
+    if (tg && tg.BackButton) { try { tg.BackButton.offClick(requestExit); tg.BackButton.hide(); tg.enableVerticalSwipes?.(); } catch (_) {} }
     window.dispatchEvent(new CustomEvent('dg:refresh'));
   }
   start();

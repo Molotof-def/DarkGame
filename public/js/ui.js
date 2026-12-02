@@ -1,4 +1,5 @@
 import { tg } from './api.js';
+import { state } from './state.js';
 import { settings, sfx, dprCap as _dpr } from './settings.js';
 export const dprCap = _dpr;
 
@@ -29,6 +30,21 @@ export function svg(markup, cls) {
   return t.content.firstChild;
 }
 const ICONS = {
+  void_survivor: '<path d="M12 3 19 20l-7-4-7 4zM12 8v5"/>',
+  gravity_lab: '<path d="M3 7h3m12 0h3M3 17h3m12 0h3"/><circle cx="12" cy="12" r="5"/><path d="M12 2v3m0 14v3"/>',
+  time_loop: '<path d="M6 4h12M6 20h12M8 4v3l4 5-4 5v3m8-16v3l-4 5 4 5v3"/>',
+  orbital_colony: '<circle cx="12" cy="12" r="4"/><path d="M6 16 3 12l3-4m12 0 3 4-3 4M12 3v5m0 8v5"/>',
+  neon_drift: '<path d="m3 17 2-5 4-1 3-5h5l4 7v4zM5 17v2m13-2v2M14 9l2 3h4"/>',
+  quantum_shift: '<path d="m12 3 7 4v9l-7 5-7-5V7zM5 7l7 5 7-5m-7 5v9M9 10V5"/>',
+  abyss_explorer: '<path d="M4 13a8 5 0 0 1 16 0c0 3-4 4-8 4s-8-1-8-4ZM8 9V6h6v3m-6 7 1 3m6-3-1 3"/><circle cx="14" cy="12" r="1.5"/>',
+  circuit_architect: '<path d="M4 7h5m-5 5h5m-5 5h5m6-5h5M9 5h6v14H9z"/><circle cx="20" cy="12" r="1"/>',
+  echo_arena: '<path d="M3 12h3l2-5 3 10 2-14 3 16 2-7h3M4 20h16"/>',
+  terra_forge: '<circle cx="12" cy="12" r="9"/><path d="m4 14 5-5 4 4 3-2 4 3M5 16l5 2 3-2 4 2"/>',
+  glitch_dungeon: '<path d="M4 20V8l3-5h10l3 5v12h-4v-5H8v5zM8 10h2m4 0h2"/>',
+  mirror_world: '<path d="M12 3v18M9 5H5v14h4m6-14h4v14h-4M7 9v6m10-6v6"/>',
+  star: '<path d="M12 3.5l2.5 5.2 5.8.8-4.2 4.1 1 5.8-5.1-2.7-5.1 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
+  arrow: '<path d="M4.5 12h14m-5-5 5 5-5 5"/>',
+  games: '<rect x="3" y="6" width="18" height="12" rx="4"/><path d="M7 12h5m-2.5-2.5v5M16 11h.01M18 13h.01"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 01-8 0zM8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 20h8M10 17h4"/>',
@@ -45,6 +61,7 @@ const ICONS = {
   drift: '<path d="M12 3l6 16-6-4-6 4z"/>',
   chain: '<circle cx="6" cy="12" r="2.5"/><circle cx="14" cy="6" r="2.5"/><circle cx="18" cy="16" r="2.5"/><path d="M8.3 10.8l3.4-3M15 8.4l2.2 5.2"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  mail: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="m4 8 8 5 8-5"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
   orbit: '<circle cx="12" cy="12" r="2.5"/><ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-30 12 12)"/><circle cx="19" cy="8" r="1.2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -85,7 +102,7 @@ export function avatar(p, size = 56) {
   return h('div', { class: `av f-${safeClass(p.frame)}`, style: { '--s': size + 'px' } }, inner);
 }
 export const safeClass = (s) => String(s || 'default').replace(/[^a-z0-9_-]/gi, '');
-export const rankChip = (id) => h('span', { class: `rank rk-${safeClass(id)}` }, id);
+export const rankChip = (id) => h('span', { class: `rank rk-${safeClass(id)}` }, state.me?.ranks?.find((r)=>r.id===id)?.name || id);
 export const fmt = (n) => Number(n || 0).toLocaleString('ru-RU');
 
 export function countUp(el, to, ms = 900, prefix = '') {

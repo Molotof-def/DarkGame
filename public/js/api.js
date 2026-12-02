@@ -13,14 +13,19 @@ export class ApiError extends Error {
 
 async function call(method, url, body) {
   let res;
+  const requestHeaders = {...headers};
+  try { const token = sessionStorage.getItem('dg-session'); if (token) requestHeaders.Authorization = `Bearer ${token}`; } catch (_) {}
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),12000);
   try {
-    res = await fetch('/api' + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch('/api' + url, { method, headers:requestHeaders, signal:controller.signal, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (e) {
     throw new ApiError('Нет соединения с сервером', 0);
-  }
+  } finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch (_) { /* empty */ }
   if (!res.ok) throw new ApiError((data && data.error) || 'Ошибка запроса', res.status);
+  if (url === '/session' && data?.token) { try { sessionStorage.setItem('dg-session',data.token); } catch (_) {} }
   return data;
 }
 export const api = {

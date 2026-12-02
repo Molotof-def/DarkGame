@@ -3,7 +3,7 @@ import { api } from '../api.js';
 
 export async function admin(root) {
   const body = h('div', { class: 'stack' }, ...skeletons(3).children);
-  root.append(h('div', {}, h('div', { class: 'eyebrow' }, 'Только для админов'), h('h2', {}, 'Панель управления')), h('div', { style: { height: '12px' } }), body);
+  root.append(h('div', {}, h('h2', {}, 'Панель управления')), h('div', { style: { height: '12px' } }), body);
   let o, audit;
   try { [o, audit] = await Promise.all([api.get('/admin/overview'), api.get('/admin/audit')]); }
   catch (e) { return body.replaceChildren(h('div', { class: 'empty' }, e.message)); }
@@ -22,18 +22,24 @@ export async function admin(root) {
       h('div', { class: 'isub' }, `${p.telegram_id} · ${p.rank} ${p.rating} · УР. ${p.level} · ${fmt(p.dark_tokens)} DT`)),
       h('button', { class: 'btn sm ghost', onclick: () => manage(p) }, 'Управление'));
   }
-  function manage(p) {
+  async function manage(p) {
+    const stats = h('div',{class:'stack'},'Загрузка статистики…');
     const reason = h('input', { class: 'in', placeholder: 'Причина (обязательно для токенов)', maxlength: '200' });
     const amt = h('input', { class: 'in', placeholder: 'Токены (+/−)', inputmode: 'numeric' });
     const done = async (fn) => { try { await fn(); toast('Готово', 'ok'); close(); search(); } catch (e) { toast(e.message, 'err'); } };
-    const close = openSheet(h('div', { class: 'stack' }, h('h2', {}, p.first_name), h('div', { class: 'sub mono' }, p.telegram_id), reason, amt,
+    const close = openSheet(h('div', { class: 'stack' }, h('h2', {}, p.first_name), h('div', { class: 'sub mono' }, p.telegram_id), stats, reason, amt,
       h('button', { class: 'btn', onclick: () => done(() => api.post(`/admin/players/${p.telegram_id}/grant`, { tokens: parseInt(amt.value, 10), reason: reason.value })) }, 'Начислить / списать токены'),
       h('button', { class: p.banned ? 'btn ghost' : 'btn danger', onclick: () => done(() => api.post(`/admin/players/${p.telegram_id}/ban`, { banned: !p.banned, reason: reason.value })) }, p.banned ? 'Разблокировать' : 'Заблокировать')));
+    try {
+      const rows=await api.get(`/admin/players/${p.telegram_id}/stats`);
+      stats.replaceChildren(...(rows.length?rows.map((row)=>h('p',{class:'sub'},`${row.name} · ${row.plays} матчей · ${row.wins} побед · ${row.best_score} рекорд`)):[h('p',{class:'sub'},'Матчей пока нет.')]));
+    } catch(error){stats.textContent=error.message;}
   }
   const bt = h('input', { class: 'in', placeholder: 'Заголовок', maxlength: '80' });
   const bb = h('input', { class: 'in', placeholder: 'Текст уведомления для всех игроков', maxlength: '300' });
   body.replaceChildren(
-    h('div', { class: 'kpi' }, [['Игроков', t.players], ['Активны 24ч', t.active24h], ['Активны 7д', t.active7d], ['Заблокировано', t.banned], ['Матчей', t.matches], ['Матчей 24ч', t.matches24h], ['Токенов в обороте', t.tokens_in_circulation], ['Отклонено 24ч', t.rejected24h]].map(([k, v]) => h('div', {}, h('b', {}, fmt(v)), h('span', {}, k)))),
+    h('div', { class: 'kpi' }, [['Игроков', t.players], ['Активны 24ч', t.active24h], ['Активны 7д', t.active7d], ['Активны 30д',t.active30d], ['Новые за 24ч',t.new24h], ['Матч, среднее в сек.',t.average_seconds], ['Заблокировано', t.banned], ['Матчей', t.matches], ['Матчей 24ч', t.matches24h], ['Токенов в обороте', t.tokens_in_circulation], ['Отклонено 24ч', t.rejected24h]].map(([k, v]) => h('div', {}, h('b', {}, fmt(v)), h('span', {}, k)))),
+    h('p',{class:'sub'},o.health?`Сервер и PostgreSQL доступны · ${fmt(o.health.uptime)} с работы`:''),
     h('h3', {}, 'Матчи за 7 дней'), h('div', { class: 'card' }, h('div', { class: 'spark' }, o.daily.map((d) => h('i', { style: { height: Math.max(4, (d.matches / max) * 100) + '%' }, title: `${d.day}: ${d.matches}` }))),
       h('div', { class: 'row between sub mono', style: { marginTop: '6px' } }, h('span', {}, o.daily[0].day.slice(5)), h('span', {}, o.daily[o.daily.length - 1].day.slice(5)))),
     h('h3', {}, 'По играм'), ...o.perGame.map((g) => h('div', { class: 'item' }, h('div', { class: 'grow iname' }, g.name), h('div', { class: 'isub' }, `${g.plays} игр · ср. ${fmt(g.avg_score)} · рекорд ${fmt(g.best)}`))),

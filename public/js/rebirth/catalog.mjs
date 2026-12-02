@@ -1,0 +1,15 @@
+export const GAMES = Object.freeze({
+  void_survivor: ['VOID SURVIVOR', 'Roguelite', 'Выживи в волнах существ и собери билд, способный остановить Смотрителя.', '#ba9bff', 'void_survivor'],
+  gravity_lab: ['GRAVITY LAB', 'Физическая головоломка', 'Поворачивай поле, проводи сферу через порталы и открой выход.', '#76e5ff', 'gravity_lab'],
+  time_loop: ['TIME LOOP', 'Временная головоломка', 'Запиши свой маршрут. Призрачная копия удержит переключатель в следующей петле.', '#ffc578', 'time_loop'],
+  orbital_colony: ['ORBITAL COLONY', 'Стратегия', 'Построй автономную станцию и исследуй систему до следующей аномалии.', '#88aaff', 'orbital_colony'],
+  neon_drift: ['NEON DRIFT', 'Гонки', 'Держи машину на трассе, проходи повороты в дрифте и улучшай время.', '#fa8bd1', 'neon_drift'],
+  quantum_shift: ['QUANTUM SHIFT', 'Пространственная головоломка', 'Переключай параллельные миры, чтобы проложить маршрут через меняющийся лабиринт.', '#b59aff', 'quantum_shift'],
+  abyss_explorer: ['ABYSS EXPLORER', 'Исследование', 'Собирай находки с морского дна, следи за зарядом и возвращайся к станции.', '#78e1d3', 'abyss_explorer'],
+  circuit_architect: ['CIRCUIT ARCHITECT', 'Инженерная головоломка', 'Собери логическую цепь и проверь её на нескольких комбинациях входов.', '#ffb37a', 'circuit_architect'],
+  echo_arena: ['ECHO ARENA', 'Ритм', 'Лови ноты на четырёх дорожках и собирай серии точных попаданий.', '#fa9ac9', 'echo_arena'],
+  terra_forge: ['TERRA FORGE', 'Симулятор', 'Поднимай материки, прокладывай русла рек и создай устойчивую экосистему.', '#acde82', 'terra_forge'],
+  glitch_dungeon: ['GLITCH DUNGEON', 'Пошаговая RPG', 'Пройди подземелье, найди экипировку и победи хранителей.', '#ff9d98', 'glitch_dungeon'],
+  mirror_world: ['MIRROR WORLD', 'Зеркальная головоломка', 'Управляй двумя героями одновременно и приведи их к парным выходам.', '#8de8d0', 'mirror_world'],
+});
+export const GAME_IDS = Object.freeze(Object.keys(GAMES));
