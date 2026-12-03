@@ -12,6 +12,8 @@ const metadata = {
   abyss_explorer: 'ABYSS EXPLORER', circuit_architect: 'CIRCUIT ARCHITECT', echo_arena: 'ECHO ARENA',
   terra_forge: 'TERRA FORGE', glitch_dungeon: 'GLITCH DUNGEON', mirror_world: 'MIRROR WORLD',
 };
+const spotlight = ['canyon_rush','pulse_stage','orbit_flick','patch_bay','crate_shift','crystal_sort','dive_veil','hex_bloom'].map(id=>id+'_run');
+for(const id of spotlight){const base=id.slice(0,-4);metadata[id]=metadata[base];metadata[base]+=' · Архив';}
 const ids = Object.keys(metadata);
 let engine;
 function loadEngine() {
@@ -30,7 +32,7 @@ async function start(db, player, id, body) {
   if (enabled.rowCount) return { error: 'Игра временно недоступна' };
   if (config.mode === 'campaign' && config.level > (unlocked.rows[0]?.unlocked || 1)) return { error: 'Сначала пройди предыдущий этап' };
   config.seed = config.mode === 'daily' ? `circuit/${new Date().toISOString().slice(0,10)}` : crypto.randomUUID();
-  config.revision = 3;
+  config.revision = config.mode==='endless'?4:3;
   const external = { ...config };
   if (id === 'neon_drift') {
     const ghost = await db.query('SELECT variant,inputs AS log FROM race_replays WHERE telegram_id=$1 AND track=$2 AND difficulty=$3', [player,config.level,config.difficulty]);
@@ -61,5 +63,5 @@ async function settle(db, session, log, elapsed) {
   return result;
 }
 
-const spotlight = ['canyon_rush','pulse_stage','orbit_flick','patch_bay','crate_shift','crystal_sort','dive_veil','hex_bloom'];
+
 module.exports={ metadata,ids,spotlight,start,settle };

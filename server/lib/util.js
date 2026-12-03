@@ -13,6 +13,7 @@ function publicPlayer(p) {
     name: p.first_name || 'Игрок',
     username: p.username || null,
     photoUrl: p.avatar === 'avatar-void' ? '/media/void_survivor.webp' : p.avatar === 'avatar-reef' ? '/media/abyss_explorer.webp' : p.photo_url || null,
+    avatar: p.avatar,
     skin: p.cosmetic_skin,
     effect: p.cosmetic_effect,
     level: p.level, xp: p.xp, xpNeed: p.level >= P.MAX_LEVEL ? p.xp : need,

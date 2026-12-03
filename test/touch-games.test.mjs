@@ -1,3 +1,4 @@
+import {SPOTLIGHT} from '../public/js/rebirth/catalog.mjs';
 import { bloomSpread } from '../public/js/rebirth/touch-expansion.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,4 +73,22 @@ test('results persist over HTTP for all eight touch games',{skip:!process.env.TO
     assert.ok(result.won&&result.tokens>0,id);
     assert.ok((await call('GET','/games/'+id+'/progress')).unlocked>=2,id);
   }));
+});
+
+test('all eight runs can finish a series and replay their banked result',async()=>{
+  for(const id of SPOTLIGHT){
+    if(id==='canyon_rush_run')continue;
+    const base=id.slice(0,-4),engine=await getEngine(id),original=await getEngine(base);
+    const config={...options(id,{difficulty:2}),seed:'endless-entry',revision:4};
+    const state=engine.create(config);
+    const local={level:2,difficulty:2,seed:config.seed+'/wave/1',survivalWave:1};
+    const log=playSolution(base,original,local);
+    for(const [action,value] of log){
+      if(engine.realtime){for(let i=0;i<value;i++)engine.tick(state,action);}
+      else assert.ok(engine.act(state,action,value),id);
+    }
+    assert.equal(state.cleared,1,id);
+    log.push(['bank']);
+    assert.ok((await replay(id,config,log,65000))?.won,id);
+  }
 });

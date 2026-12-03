@@ -19,7 +19,7 @@ async function main() {
 
   const port = process.env.PORT || 10000;
   const server = createApp().listen(port, () => {
-    console.log(`DARKGAMES v3.5 listening on ${port}`);
+    console.log(`DARKGAMES v3.7 listening on ${port}`);
     bot.setupBot().then((r) => {
       if (r.ok) { process.env.BOT_USERNAME_RESOLVED = r.username || ''; console.log(`Telegram bot @${r.username} ready (webhook set)`); }
       else console.warn('Telegram bot not configured:', r.reason);

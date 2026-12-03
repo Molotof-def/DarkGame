@@ -49,8 +49,10 @@ async function main(){
     const startResponse=page.waitForResponse(response=>response.url().endsWith('/api/games/start'));
     await page.getByRole('dialog',{name:'PATCH BAY'}).getByRole('button',{name:'Начать',exact:true}).click();
     const started=await (await startResponse).json();
-    const {patch_bay:patch}=await import('../../public/js/rebirth/touch-puzzles.mjs');
-    const puzzle=patch.create(started.config);
+    const {getEngine}=await import('../../public/js/rebirth/engine.mjs');
+    const engine=await getEngine(started.game);
+    assert.equal(started.config.mode,'endless');
+    const puzzle=engine.create(started.config).inner;
     const field=await page.locator('.touch-field canvas').boundingBox();
     const position=i=>[field.x+(12+(i%puzzle.cols+.5)*336/puzzle.cols)*field.width/360,field.y+(42+(Math.floor(i/puzzle.cols)+.5)*336/puzzle.rows)*field.height/420];
     await page.waitForTimeout(1450);
@@ -60,7 +62,8 @@ async function main(){
       for(const i of wire.slice(1))await page.mouse.move(...position(i),{steps:6});
       await page.mouse.up();
     }
-    await page.getByRole('heading',{name:'Цель достигнута'}).waitFor();
+    await page.getByRole('button',{name:'Завершить и сохранить'}).click();
+    await page.getByRole('heading',{name:'Итоги забега'}).waitFor();
     await page.screenshot({path:path.join(shots,'patch-result.png'),animations:'disabled'});
     await page.getByRole('button',{name:'К играм',exact:true}).click();
     await page.getByRole('button',{name:'Сезон',exact:true}).click();

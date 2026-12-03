@@ -105,6 +105,13 @@ const ITEMS = [
   { id: 'Тень', type: 'title', name: 'Тень', price: 600, req: { level: 15 } },
   { id: 'Миллионер', type: 'title', name: 'Миллионер', price: 2500, req: { level: 30 } },
 ];
+const studioColors = { coral:'Коралл', mint:'Мята', cobalt:'Кобальт', honey:'Янтарь', pearl:'Перламутр', bloom:'Вереск', auric:'Солнечный камень', abyss:'Лагуна', rose:'Розовый кварц', rust:'Медь', frost:'Лунный лёд', moss:'Мох' };
+const studioTypes = { avatar:['Аватар',100], frame:['Рамка',95], background:['Фон',110], theme:['Тема',140], skin:['Облик',120], effect:['След',160] };
+for (const [color,name] of Object.entries(studioColors)) {
+  for (const [type,[label,price]] of Object.entries(studioTypes)) {
+    ITEMS.push({id:`studio-${type}-${color}`,name:`${label} «${name}»`,type,price});
+  }
+}
 const BY_ID = new Map(ITEMS.map((i) => [`${i.type}:${i.id}`, i]));
 const find = (type, id) => BY_ID.get(`${type}:${id}`) || null;
 const TYPES = ['avatar','frame','background','title','theme','skin','effect','collection'];

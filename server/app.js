@@ -8,7 +8,7 @@ const { authenticate, loadPlayer, requireAdmin } = require('./auth');
 const platform = require('./routes/platform');
 const { webhookHandler } = require('./bot');
 
-const VERSION = '3.5.0';
+const VERSION = '3.7.0';
 
 function createApp() {
   const app = express();
@@ -32,6 +32,7 @@ function createApp() {
       },
     },
   }));
+  app.post('/api/games/:id/action', express.json({ limit: '420kb' }));
   app.use(express.json({ limit: '30kb' }));
 
   app.get('/api/health', async (_req, res) => {
