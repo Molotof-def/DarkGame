@@ -2,6 +2,8 @@
 const crypto = require('node:crypto');
 
 const metadata = {
+  solar_sail:'SOLAR SAIL', phase_courier:'PHASE COURIER', prism_vault:'PRISM VAULT',
+  foundry_shift:'FOUNDRY SHIFT', junction_9:'JUNCTION 9', tidal_atlas:'TIDAL ATLAS',
   void_survivor: 'VOID SURVIVOR', gravity_lab: 'GRAVITY LAB', time_loop: 'TIME LOOP',
   orbital_colony: 'ORBITAL COLONY', neon_drift: 'NEON DRIFT', quantum_shift: 'QUANTUM SHIFT',
   abyss_explorer: 'ABYSS EXPLORER', circuit_architect: 'CIRCUIT ARCHITECT', echo_arena: 'ECHO ARENA',
@@ -56,5 +58,5 @@ async function settle(db, session, log, elapsed) {
   return result;
 }
 
-const spotlight = ['void_survivor','neon_drift','gravity_lab','echo_arena','glitch_dungeon'];
+const spotlight = ['solar_sail','phase_courier','prism_vault','foundry_shift','junction_9','tidal_atlas'];
 module.exports={ metadata,ids,spotlight,start,settle };
