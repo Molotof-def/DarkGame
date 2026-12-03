@@ -89,14 +89,23 @@ async function finalizeMatch(c, { userId, session, result, now = new Date() }) {
      VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)`,
     [userId, game, result.score, rw.xp, rw.tokens, rw.ratingDelta, !!result.won, JSON.stringify(result.stats || {}), session.id]);
 
-  const prev = (await c.query('SELECT best_score FROM player_games WHERE telegram_id=$1 AND game=$2', [userId, game])).rows[0];
+  if(result.won && result.stats?.mode==='endless'){
+    await c.query('UPDATE referrals SET qualified_at=NOW() WHERE invitee_id=$1 AND qualified_at IS NULL',[userId]);
+  }
+
+  const challengeDay=result.stats?.challengeDay;
+  const previous=challengeDay?null:(await c.query('SELECT best_score FROM player_games WHERE telegram_id=$1 AND game=$2',[userId,game])).rows[0];
+  const dailyBest=challengeDay?(await c.query(`SELECT MAX(score) best FROM matches
+    WHERE telegram_id=$1 AND game=$2 AND stats ? 'challengeDay' AND stats->>'challengeDay'=$3 AND session_id<>$4`,
+    [userId,game,challengeDay,session.id])).rows[0].best:null;
   await c.query(
     `INSERT INTO player_games(telegram_id,game,plays,wins,best_score,total_score,last_played)
      VALUES($1,$2,1,$3::int,$4::int,$5::bigint,NOW())
      ON CONFLICT(telegram_id,game) DO UPDATE SET plays=player_games.plays+1, wins=player_games.wins+$3::int,
        best_score=GREATEST(player_games.best_score,$4::int), total_score=player_games.total_score+$5::bigint, last_played=NOW()`,
-    [userId, game, result.won ? 1 : 0, result.score, result.score]);
-  const personalBest = !prev || result.score > prev.best_score;
+    [userId, game, result.won ? 1 : 0, challengeDay?0:result.score, result.score]);
+  const priorScore=challengeDay?dailyBest:previous?.best_score;
+  const personalBest=priorScore==null||result.score>priorScore;
 
   await c.query(
     `INSERT INTO weekly_scores(week_start,telegram_id,points,games) VALUES($1,$2,$3,1)

@@ -63,6 +63,20 @@ async function main(){
   await a('POST','/cosmetics/buy',{id:'cyan',type:'frame'});
   await a('POST','/profile/equip',{id:'cyan',type:'frame'});
   assert.equal((await a('GET','/me')).frame,'cyan');
+  const previousBalance=(await a('GET','/me')).tokens;
+  await a('POST','/cosmetics/buy',{id:'studio-theme-copperwave',type:'theme'});
+  await a('POST','/cosmetics/buy',{id:'relic-magnet-core',type:'collection'});
+  await a('POST','/cosmetics/buy',{id:'relic-magnet-core',type:'collection'},409);
+  await a('POST','/profile/equip',{id:'studio-theme-copperwave',type:'theme'});
+  const themed=await a('GET','/me');
+  assert.equal(themed.theme,'studio-theme-copperwave');
+  assert.equal(themed.tokens,previousBalance-140-120);
+  const items=(await a('GET','/collection')).items;
+  assert.ok(items.some(i=>i.item_id==='relic-magnet-core'&&i.name==='Сердечник магнита'));
+  assert.ok(items.some(i=>i.item_id===themed.theme&&i.equipped));
+  await a('POST','/account/preferences',{theme:'ice'});
+  assert.equal((await a('GET','/collection')).items.find(i=>i.item_id===themed.theme).equipped,false);
+
 
   const {friendCode}=await b('GET','/me');
   assert.equal((await a('GET','/friends/search?id='+friendCode)).id,String(friendId));

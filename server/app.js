@@ -8,7 +8,7 @@ const { authenticate, loadPlayer, requireAdmin } = require('./auth');
 const platform = require('./routes/platform');
 const { webhookHandler } = require('./bot');
 
-const VERSION = '3.7.0';
+const VERSION = '4.5.0';
 
 function createApp() {
   const app = express();

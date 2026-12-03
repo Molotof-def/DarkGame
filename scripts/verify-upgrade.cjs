@@ -24,7 +24,8 @@ async function verify(){
   await pool.query("INSERT INTO player_achievements(telegram_id,achievement_id) VALUES($1,'compat')",[old]);
   await pool.query("INSERT INTO inventory(telegram_id,item_id,item_type) VALUES($1,'cyan','frame')",[old]);
   const applied=await migrate();
-  assert.ok(applied.every((file)=>/^00[4-6]/.test(file)));
+  assert.deepEqual(applied.map(file=>file.slice(0,3)),['004','005','006','007','008']);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS count FROM referrals')).rows[0].count,0);
   const player=(await pool.query('SELECT level,xp,dark_tokens,rating,frame,privacy FROM players WHERE telegram_id=$1',[old])).rows[0];
   assert.deepEqual(player,{level:27,xp:153,dark_tokens:654,rating:320,frame:'cyan',privacy:'friends'});
   assert.equal((await pool.query("SELECT score FROM matches WHERE telegram_id=$1 AND game='orbit_strike'",[old])).rows[0].score,905);

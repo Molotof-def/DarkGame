@@ -87,8 +87,12 @@ router.post('/account/preferences',ah(async(req,res)=>{
   const {privacy=req.player.privacy,theme=req.player.theme,favoriteGame=req.player.favorite_game}=req.body||{};
   if(!['public','friends','hidden'].includes(privacy)||!C.find('theme',theme)||
     (favoriteGame!==null&&(typeof favoriteGame!=='string'||!Object.hasOwn(R.metadata,favoriteGame))))throw httpError(400,'Некорректные настройки');
-  if(C.find('theme',theme).price>0 && !(await pool.query("SELECT 1 FROM inventory WHERE telegram_id=$1 AND item_type='theme' AND item_id=$2",[req.user.id,theme])).rowCount)throw httpError(403,'Тема не получена');
-  await pool.query('UPDATE players SET privacy=$2,theme=$3,favorite_game=$4 WHERE telegram_id=$1',[req.user.id,privacy,theme,favoriteGame]);
+  await tx(async c=>{
+    await c.query('SELECT 1 FROM players WHERE telegram_id=$1 FOR UPDATE',[req.user.id]);
+    if(C.find('theme',theme).price>0 && !(await c.query("SELECT 1 FROM inventory WHERE telegram_id=$1 AND item_type='theme' AND item_id=$2",[req.user.id,theme])).rowCount)throw httpError(403,'Тема не получена');
+    await c.query('UPDATE players SET privacy=$2,theme=$3,favorite_game=$4 WHERE telegram_id=$1',[req.user.id,privacy,theme,favoriteGame]);
+    await c.query("UPDATE inventory SET equipped=item_id=$2 WHERE telegram_id=$1 AND item_type='theme'",[req.user.id,theme]);
+  });
   res.json({ok:true,privacy,theme,favoriteGame});
 }));
 
@@ -98,7 +102,7 @@ router.get('/collection',ah(async(req,res)=>{
     pool.query("SELECT id,played_at, stats->'planet' AS tiles FROM matches WHERE telegram_id=$1 AND game='terra_forge' AND stats ? 'planet' ORDER BY id DESC LIMIT 30",[req.user.id]),
     pool.query("SELECT DISTINCT jsonb_array_elements_text(stats->'finds') AS item FROM matches WHERE telegram_id=$1 AND game='abyss_explorer' AND jsonb_typeof(stats->'finds')='array'",[req.user.id]),
   ]);
-  res.json({items:items.rows,planets:planets.rows,finds:finds.rows.map((row)=>row.item)});
+  res.json({items:items.rows.map(item=>({...item,name:C.find(item.item_type,item.item_id)?.name||item.item_id})),planets:planets.rows,finds:finds.rows.map((row)=>row.item)});
 }));
 
 admin.post('/promos',ah(async(req,res)=>{

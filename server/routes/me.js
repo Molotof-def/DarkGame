@@ -6,6 +6,7 @@ const P = require('../lib/progression');
 const C = require('../lib/catalog');
 const G = require('../lib/games');
 const R = require('../lib/rebirth');
+const { botLink,fromLaunch } = require('../lib/referrals');
 const { ah, httpError, publicPlayer, badgesFor } = require('../lib/util');
 const { dailyStreak } = require('../lib/finalize');
 const { isAdminId, sessionDigest } = require('../auth');
@@ -34,7 +35,8 @@ router.post('/session', ah(async (req, res) => {
     token = randomBytes(32).toString('hex');
     await pool.query("INSERT INTO telegram_sessions(digest,telegram_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '6 hours')", [sessionDigest(token),u.id]);
   }
-  res.set('Cache-Control', 'no-store').json({ ok:true,startParam:u.start_param||null,token });
+  const ref=fromLaunch(u,req.body?.referralTicket,process.env.TELEGRAM_BOT_TOKEN);
+  res.set('Cache-Control', 'no-store').json({ ok:true,startParam:ref?'f_'+ref:u.start_param||null,token });
 }));
 
 router.get('/me', ah(async (req, res) => {
@@ -51,7 +53,8 @@ router.get('/me', ah(async (req, res) => {
     friendCode: p.friend_code,
     favoriteGame: p.favorite_game,
     theme: p.theme,
-    inviteLink: (process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED) ? `https://t.me/${process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED}?start=f_${p.friend_code}` : null,
+    inviteLink: botLink('f_',p.friend_code),
+    playLink: botLink(),
     isAdmin: !req.user.dev && isAdminId(id),
     unread: unread.rows[0].n,
     badges, streak,

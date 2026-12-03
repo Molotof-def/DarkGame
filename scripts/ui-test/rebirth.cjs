@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['CANYON RUSH','PULSE STAGE','ORBIT FLICK','PATCH BAY','CRATE SHIFT','CRYSTAL SORT','DIVE VEIL','HEX BLOOM'];
+const names=['MAGNET RIFT','CANYON RUSH','PULSE STAGE','ORBIT FLICK','PATCH BAY','CRATE SHIFT','CRYSTAL SORT','DIVE VEIL','HEX BLOOM','COMET RELAY'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -28,16 +28,38 @@ async function main(){
       await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Игры',exact:true}).click();
       await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
-      await page.locator('.game-tile').nth(7).waitFor();
-      assert.equal(await page.locator('.game-tile').count(),8);
+      await page.locator('.game-tile').nth(names.length-1).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),names.length);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
       await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
     }
     await page.setViewportSize({width:390,height:844});
+    await page.getByRole('button',{name:'Главная',exact:true}).click();
+    await page.getByRole('heading',{name:'Забег дня',exact:true}).waitFor();
+    await page.getByText('Таблица дня',{exact:true}).click();
+    await page.getByRole('button',{name:'На старт',exact:true}).click();
+    assert.equal(await page.getByLabel('Сложность',{exact:true}).isDisabled(),true);
+    await page.getByRole('button',{name:'Закрыть игру',exact:true}).click();
+    await page.getByRole('button',{name:'Косметика',exact:true}).click();
+    await page.getByRole('button',{name:'Новинки',exact:true}).click();
+    await page.getByLabel('Категория косметики').selectOption('collection');
+    assert.equal(await page.locator('.shopi').count(),6);
+    await page.getByLabel('Поиск косметики').fill('Сердечник');
+    assert.equal(await page.locator('.shopi').count(),1);
+    await page.screenshot({path:path.join(shots,'market-390.png'),animations:'disabled'});
+    await page.getByRole('button',{name:'Игры',exact:true}).click();
     for(const name of names){
       await page.getByRole('heading',{name,exact:true}).click();
       await page.getByRole('dialog',{name}).getByRole('button',{name:'Начать',exact:true}).click();
       await page.locator('.rb-game-status').waitFor();
+      if(name==='MAGNET RIFT'){
+        const switcher=page.getByRole('button',{name:'Сменить полярность'});
+        await switcher.click();
+        await page.locator('.magnet-switch[data-polarity="-1"]').waitFor();
+        await page.waitForTimeout(380);
+        await page.keyboard.press('Space');
+        await page.locator('.magnet-switch[data-polarity="1"]').waitFor();
+      }
       assert.equal(await page.locator('.rb-game').evaluate((el)=>el.scrollWidth>el.clientWidth),false,name);
       await page.screenshot({path:path.join(shots,`game-${name.toLowerCase().replaceAll(' ','-')}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Пауза',exact:true}).click();
@@ -63,9 +85,37 @@ async function main(){
       await page.mouse.up();
     }
     await page.getByRole('button',{name:'Завершить и сохранить'}).click();
-    await page.getByRole('heading',{name:'Итоги забега'}).waitFor();
+    await page.locator('.finish-card[data-result=win]').waitFor();
+    await page.evaluate(()=>{ navigator.share=async data=>{window.lastShare=data;}; });
+    await page.getByRole('button',{name:'Поделиться',exact:true}).click();
+    const shared=await page.evaluate(()=>window.lastShare);
+    assert.match(shared.text,/PATCH BAY[\s\S]+очков/);
+    assert.match(shared.url,/^https?:/);
     await page.screenshot({path:path.join(shots,'patch-result.png'),animations:'disabled'});
     await page.getByRole('button',{name:'К играм',exact:true}).click();
+    await page.getByRole('heading',{name:'CANYON RUSH',exact:true}).click();
+    await page.getByRole('dialog',{name:'CANYON RUSH'}).getByRole('button',{name:'Начать',exact:true}).click();
+    const canyon=page.locator('.touch-field canvas');
+    await canyon.waitFor();
+    await canyon.click({position:{x:8,y:60}});
+    await page.locator('.finish-card[data-result=loss]').waitFor({timeout:45000});
+    await page.getByRole('heading',{name:'Поражение'}).waitFor();
+    await page.screenshot({path:path.join(shots,'canyon-loss.png'),animations:'disabled'});
+    await page.getByRole('button',{name:'К играм',exact:true}).click();
+    await page.getByRole('button',{name:'Главная',exact:true}).click();
+    await page.getByRole('button',{name:'Друзья',exact:true}).click();
+    await page.getByRole('heading',{name:'Приглашения',exact:true}).waitFor();
+    for(const width of [320,390,1280]){
+      await page.setViewportSize({width,height:844});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Друзья ${width}px`);
+      await page.screenshot({path:path.join(shots,`friends-${width}.png`),animations:'disabled'});
+    }
+    if(await page.getByRole('button',{name:'Пригласить друга',exact:true}).count()){
+      await page.getByRole('button',{name:'Пригласить друга',exact:true}).click();
+      assert.match((await page.evaluate(()=>window.lastShare)).url,/t\.me\/.+[?]start=r_/);
+    }
+    await page.getByRole('button',{name:'Играть вместе'}).click();
+    await page.getByRole('heading',{name:'Совместная игра'}).waitFor();
     await page.getByRole('button',{name:'Сезон',exact:true}).click();
     await page.getByRole('heading',{name:'Сезонный пропуск'}).waitFor();
     await page.locator('.season-tile').last().waitFor();
@@ -175,7 +225,7 @@ async function main(){
       } finally {await late.close();}
     }
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 8 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 10 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});

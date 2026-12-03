@@ -44,8 +44,8 @@ test('canyon generates gates beyond the former finish line',async()=>{
   assert.deepEqual(await replay(id,config,log,210000),state.result);
   assert.equal(await replay(id,config,[...log,[1,1]],210000),null);
 });
-test('eight endless starts use independent score IDs and all difficulty settings',async()=>{
-  assert.equal(SPOTLIGHT.length,8);
+test('ten endless starts use independent score IDs and all difficulty settings',async()=>{
+  assert.equal(SPOTLIGHT.length,10);
   for(const id of SPOTLIGHT)for(const difficulty of [1,2,3]){
     const config={...options(id,{difficulty}),seed:'endless-entry'};
     const engine=await getEngine(id);

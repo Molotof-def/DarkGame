@@ -20,6 +20,34 @@ router.get('/', ah(async (_req, res) => {
   res.json(R.spotlight.map((id) => ({ id, name: R.metadata[id], enabled: !disabled.has(id) && !disabled.has('maintenance') })));
 }));
 
+router.get('/challenge', ah(async (req,res)=>{
+  const challenge=R.dailyChallenge();
+  const id=req.user.id;
+  const [scores,disabled]=await Promise.all([
+    pool.query(`WITH scores AS (
+      SELECT m.telegram_id,MAX(m.score) score
+      FROM matches m JOIN players p ON p.telegram_id=m.telegram_id
+      WHERE m.stats ? 'challengeDay' AND m.stats->>'challengeDay'=$2 AND m.game=$3
+        AND NOT p.banned AND (p.telegram_id=$1 OR p.privacy<>'hidden')
+        AND NOT EXISTS (SELECT 1 FROM player_blocks b WHERE (b.blocker=$1 AND b.blocked=p.telegram_id)
+          OR (b.blocked=$1 AND b.blocker=p.telegram_id))
+      GROUP BY m.telegram_id
+    ), ranked AS (
+      SELECT telegram_id, score, RANK() OVER (ORDER BY score DESC) place FROM scores
+    )
+    SELECT chosen.*, p.first_name name FROM (
+      (SELECT * FROM ranked WHERE place<=10 ORDER BY place,telegram_id LIMIT 10)
+      UNION
+      (SELECT * FROM ranked WHERE telegram_id=$1)
+    ) chosen JOIN players p USING(telegram_id) ORDER BY place,telegram_id`,[id,challenge.day,challenge.game]),
+    pool.query("SELECT 1 FROM platform_settings WHERE name IN ($1,'maintenance') AND NOT enabled",[challenge.game]),
+  ]);
+  const shape=({telegram_id,name,place,score})=>({id:String(telegram_id),name:name||'Игрок',place:Number(place),score});
+  const personal=scores.rows.find(row=>String(row.telegram_id)===String(id));
+  res.json({...challenge,available:!disabled.rowCount,rows:scores.rows.filter(row=>Number(row.place)<=10).slice(0,10).map(shape),
+    me:personal?shape(personal):null});
+}));
+
 router.get('/:game/progress', ah(async (req, res) => {
   const { game } = req.params;
   if (!Object.hasOwn(R.metadata, game)) throw httpError(404, 'Игра не найдена');

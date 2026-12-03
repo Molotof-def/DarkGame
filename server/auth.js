@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('crypto');
-const { pool } = require('./db');
+const { pool,tx } = require('./db');
+const {fromLaunch,recordReferral} = require('./lib/referrals');
 
 // Validates Telegram WebApp initData (HMAC-SHA256 with key derived from the bot token).
 function validateInitData(initData, botToken, maxAgeSec = 86400) {
@@ -86,10 +87,16 @@ async function loadPlayer(req, _res, next) {
     const id = req.user.id;
     let r = await pool.query('SELECT * FROM players WHERE telegram_id=$1', [id]);
     if (!r.rowCount) {
-      r = await pool.query(
-        `INSERT INTO players(telegram_id,username,first_name,photo_url) VALUES($1,$2,$3,$4)
-         ON CONFLICT(telegram_id) DO UPDATE SET last_seen=NOW() RETURNING *`,
-        [id, req.user.username || null, req.user.first_name || 'Игрок', req.user.photo_url || null]);
+      const code = req.path === '/session' ? fromLaunch(req.user,req.body?.referralTicket,process.env.TELEGRAM_BOT_TOKEN) : null;
+      r = await tx(async c=>{
+        const created=await c.query(
+          `INSERT INTO players(telegram_id,username,first_name,photo_url) VALUES($1,$2,$3,$4)
+           ON CONFLICT(telegram_id) DO NOTHING RETURNING *`,
+          [id,req.user.username||null,req.user.first_name||'Игрок',req.user.photo_url||null]);
+        if(!created.rowCount)return c.query('SELECT * FROM players WHERE telegram_id=$1',[id]);
+        await recordReferral(c,id,code);
+        return created;
+      });
     }
     if (r.rows[0].banned) {
       const err = new Error('Аккаунт заблокирован');

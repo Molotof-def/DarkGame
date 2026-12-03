@@ -5,6 +5,7 @@
  */
 const crypto = require('crypto');
 const P = require('./lib/progression');
+const {makeTicket}=require('./lib/referrals');
 
 const esc = (s) => String(s || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const webhookSecret = (token) => crypto.createHmac('sha256', 'darkgames-webhook').update(token).digest('hex').slice(0, 48);
@@ -23,7 +24,7 @@ function greeting(from, player) {
   const name = esc(from.first_name || 'игрок');
   if (!player) {
     return `Привет, <b>${name}</b>! 👋\n\nДобро пожаловать в <b>DARK GAME</b> — арену для тех, кто любит играть красиво.\n\n` +
-      '🎮 Восемь игр с управлением пальцем\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
+      '🎮 Десять игр с управлением пальцем\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
   }
   const rank = P.rankFor(player.rating).name;
   return `С возвращением, <b>${name}</b>! 🔥\n\nУровень <b>${player.level}</b> · ранг <b>${rank}</b> · рейтинг <b>${player.rating}</b> · <b>${player.dark_tokens}</b> DT\n\n` +
@@ -36,7 +37,14 @@ async function handleUpdate(update, deps) {
   if (!msg || !msg.chat || typeof msg.text !== 'string' || !msg.from || msg.chat.type !== 'private') return null;
   const [rawCmd, payload] = msg.text.trim().split(/\s+/, 2);
   const cmd = rawCmd.split('@')[0].toLowerCase();
-  const url = (ref) => (ref && /^f_[A-Za-z0-9]{4,12}$/.test(ref) ? `${base}/?ref=${ref}` : base);
+  const url = (ref) => {
+    if (/^f_[A-Za-z0-9]{4,12}$/.test(ref||''))return `${base}/?ref=${ref}`;
+    if (/^r_[A-Za-z0-9]{4,12}$/.test(ref||'')){
+      const ticket=makeTicket(token,msg.from.id,ref.slice(2));
+      if(ticket)return `${base}/?invite=${ticket}`;
+    }
+    return base;
+  };
   const kb = (ref) => ({ inline_keyboard: [[{ text: '🎮 Играть', web_app: { url: url(ref) } }]] });
   let text;
   if (cmd === '/start') {

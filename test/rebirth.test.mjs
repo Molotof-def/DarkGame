@@ -194,7 +194,7 @@ test('co-op MIRROR WORLD requires a real player on each side',()=>{
 });
 
 test('all current and archival modules have bounded options',()=>{
-  assert.equal(Object.keys(GAMES).length,34);
+  assert.equal(Object.keys(GAMES).length,38);
   assert.equal(options('gravity_lab',{level:51}),null);
   assert.equal(options('mirror_world',{difficulty:4}),null);
   assert.equal(options('gravity_lab',{mode:'daily'}),null);

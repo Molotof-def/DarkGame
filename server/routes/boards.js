@@ -5,6 +5,7 @@ const { pool,tx } = require('../db');
 const P = require('../lib/progression');
 const G = require('../lib/games');
 const R = require('../lib/rebirth');
+const {REWARD,botLink}=require('../lib/referrals');
 const { weekKey } = require('../lib/dates');
 const { ah,httpError,grant } = require('../lib/util');
 const { notify,achievementContext,unlockAchievements } = require('../lib/finalize');
@@ -48,6 +49,25 @@ async function blocked(c,a,b) {
   return (await c.query('SELECT 1 FROM player_blocks WHERE (blocker=$1 AND blocked=$2) OR (blocked=$1 AND blocker=$2)',[a,b])).rowCount>0;
 }
 
+router.get('/referrals',ah(async(req,res)=>{
+  const {rows:[counts]}=await pool.query(`SELECT COUNT(*)::int AS joined,
+    COUNT(*) FILTER (WHERE qualified_at IS NOT NULL AND claimed_at IS NULL)::int AS ready,
+    COUNT(*) FILTER (WHERE claimed_at IS NOT NULL)::int AS claimed
+    FROM referrals WHERE inviter_id=$1`,[req.user.id]);
+  res.json({...counts,reward:REWARD,link:botLink('r_',req.player.friend_code)});
+}));
+router.post('/referrals/claim',limiter,ah(async(req,res)=>{
+  const amount=await tx(async c=>{
+    await c.query('SELECT 1 FROM players WHERE telegram_id=$1 FOR UPDATE',[req.user.id]);
+    const {rowCount}=await c.query(`UPDATE referrals SET claimed_at=NOW()
+      WHERE inviter_id=$1 AND qualified_at IS NOT NULL AND claimed_at IS NULL`,[req.user.id]);
+    const tokens=rowCount*REWARD;
+    if(tokens)await c.query('UPDATE players SET dark_tokens=dark_tokens+$2 WHERE telegram_id=$1',[req.user.id,tokens]);
+    return tokens;
+  });
+  res.json({tokens:amount});
+}));
+
 router.get('/friends',ah(async(req,res)=>{
   const r=await pool.query(`SELECT ${COLS},p.friend_code,(p.privacy<>'hidden' AND p.last_seen>NOW()-INTERVAL '3 minutes') online
     FROM friends f JOIN players p ON p.telegram_id=f.friend_id
@@ -60,9 +80,10 @@ router.get('/friends/requests',ah(async(req,res)=>{
   res.json(r.rows.map((p,i)=>shape({...p,value:p.rating},i)));
 }));
 router.get('/friends/search',limiter,ah(async(req,res)=>{
-  const id=typeof req.query.id==='string'?req.query.id.trim().toUpperCase():'';
-  if(!/^[A-Z0-9]{4,12}$/.test(id))throw httpError(400,'Введи игровой ID');
-  const r=await pool.query(`SELECT ${COLS},p.friend_code FROM players p WHERE p.friend_code=$2 AND NOT p.banned AND p.privacy<>'hidden' AND ${blocks}`,[req.user.id,id]);
+  const id=typeof req.query.id==='string'?req.query.id.trim().replace(/^@/,''):'';
+  if(!/^[a-z0-9_]{3,40}$/i.test(id))throw httpError(400,'Введи игровой ID или @username');
+  const r=await pool.query(`SELECT ${COLS},p.friend_code FROM players p WHERE (p.friend_code=upper($2) OR lower(p.username)=lower($2))
+    AND NOT p.banned AND p.privacy<>'hidden' AND ${blocks} ORDER BY (p.friend_code=upper($2)) DESC LIMIT 1`,[req.user.id,id]);
   if(!r.rowCount)throw httpError(404,'Игрок не найден');
   res.json(shape({...r.rows[0],value:r.rows[0].rating},0));
 }));

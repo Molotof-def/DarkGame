@@ -105,12 +105,19 @@ const ITEMS = [
   { id: 'Тень', type: 'title', name: 'Тень', price: 600, req: { level: 15 } },
   { id: 'Миллионер', type: 'title', name: 'Миллионер', price: 2500, req: { level: 30 } },
 ];
-const studioColors = { coral:'Коралл', mint:'Мята', cobalt:'Кобальт', honey:'Янтарь', pearl:'Перламутр', bloom:'Вереск', auric:'Солнечный камень', abyss:'Лагуна', rose:'Розовый кварц', rust:'Медь', frost:'Лунный лёд', moss:'Мох' };
+const studioColors = { coral:'Коралл', mint:'Мята', cobalt:'Кобальт', honey:'Янтарь', pearl:'Перламутр', bloom:'Вереск', auric:'Солнечный камень', abyss:'Лагуна', rose:'Розовый кварц', rust:'Медь', frost:'Лунный лёд', moss:'Мох', emberglass:'Янтарное стекло', nebular:'Туманность', cobaltink:'Синий час', foam:'Морская пена', dawn:'Рассвет', linen:'Шёлк' , copperwave:'Медная волна', northlight:'Северное сияние', amethyst:'Аметист', reefglass:'Стекло рифа', sunfoil:'Солнечная фольга', redshift:'Красное смещение', stormcore:'Ядро грозы', obsidian:'Обсидиан', orchid:'Орхидея', tidepool:'Морской прилив', sandstone:'Песчаник', limespark:'Лаймовая искра' };
 const studioTypes = { avatar:['Аватар',100], frame:['Рамка',95], background:['Фон',110], theme:['Тема',140], skin:['Облик',120], effect:['След',160] };
 for (const [color,name] of Object.entries(studioColors)) {
   for (const [type,[label,price]] of Object.entries(studioTypes)) {
     ITEMS.push({id:`studio-${type}-${color}`,name:`${label} «${name}»`,type,price});
   }
+}
+for(const [id,name,price] of [
+  ['magnet-core','Сердечник магнита',120],['dive-relic','Глубинный артефакт',140],
+  ['salvage-mark','Знак спасателей',95],['comet-glass','Кометное стекло',175],
+  ['canyon-map','Карта каньона',135],['pulse-disc','Диск резонанса',115],
+]){
+  ITEMS.push({id:'relic-'+id,name,type:'collection',price});
 }
 const BY_ID = new Map(ITEMS.map((i) => [`${i.type}:${i.id}`, i]));
 const find = (type, id) => BY_ID.get(`${type}:${id}`) || null;
