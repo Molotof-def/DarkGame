@@ -22,8 +22,8 @@ async function tgCall(token, method, body, fetchImpl = fetch) {
 function greeting(from, player) {
   const name = esc(from.first_name || 'игрок');
   if (!player) {
-    return `Привет, <b>${name}</b>! 👋\n\nДобро пожаловать в <b>DARKGAMES</b> — арену для тех, кто любит играть красиво.\n\n` +
-      '🎮 Шесть игр: орбитальный пилотаж, фазовая аркада и четыре головоломки\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
+    return `Привет, <b>${name}</b>! 👋\n\nДобро пожаловать в <b>DARK GAME</b> — арену для тех, кто любит играть красиво.\n\n` +
+      '🎮 Восемь игр с управлением пальцем\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
   }
   const rank = P.rankFor(player.rating).name;
   return `С возвращением, <b>${name}</b>! 🔥\n\nУровень <b>${player.level}</b> · ранг <b>${rank}</b> · рейтинг <b>${player.rating}</b> · <b>${player.dark_tokens}</b> DT\n\n` +
@@ -44,7 +44,7 @@ async function handleUpdate(update, deps) {
     try { player = (await pool.query('SELECT level, rating, dark_tokens FROM players WHERE telegram_id=$1', [msg.from.id])).rows[0] || null; } catch (_) { /* greet anyway */ }
     text = greeting(msg.from, player);
   } else if (cmd === '/help') {
-    text = '<b>DARKGAMES</b>\n/start — приветствие и запуск\n/play — открыть игру\n\nВсе награды и рейтинг считает сервер, поэтому играть нужно через кнопку «Играть».';
+    text = '<b>DARK GAME</b>\n/start — приветствие и запуск\n/play — открыть игру\n\nВсе награды и рейтинг считает сервер, поэтому играть нужно через кнопку «Играть».';
   } else if (cmd === '/play') {
     text = 'Открываю арену 👇';
   } else {

@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['SOLAR SAIL','PHASE COURIER','PRISM VAULT','FOUNDRY SHIFT','JUNCTION 9','TIDAL ATLAS'];
+const names=['CANYON RUSH','PULSE STAGE','ORBIT FLICK','PATCH BAY','CRATE SHIFT','CRYSTAL SORT','DIVE VEIL','HEX BLOOM'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -28,8 +28,8 @@ async function main(){
       await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Игры',exact:true}).click();
       await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
-      await page.locator('.game-tile').nth(5).waitFor();
-      assert.equal(await page.locator('.game-tile').count(),6);
+      await page.locator('.game-tile').nth(7).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),8);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
       await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
     }
@@ -45,22 +45,23 @@ async function main(){
       await page.getByRole('button',{name:'Закрыть игру',exact:true}).click();
       await page.getByRole('dialog',{name}).waitFor({state:'detached'});
     }
-    await page.getByRole('heading',{name:'PRISM VAULT',exact:true}).click();
-    const startResponse=page.waitForResponse((response)=>response.url().endsWith('/api/games/start'));
-    await page.getByRole('dialog',{name:'PRISM VAULT'}).getByRole('button',{name:'Начать',exact:true}).click();
+    await page.getByRole('heading',{name:'PATCH BAY',exact:true}).click();
+    const startResponse=page.waitForResponse(response=>response.url().endsWith('/api/games/start'));
+    await page.getByRole('dialog',{name:'PATCH BAY'}).getByRole('button',{name:'Начать',exact:true}).click();
     const started=await (await startResponse).json();
-    const {prism_vault:prism}=await import('../../public/js/rebirth/frontier-puzzles.mjs');
-    const puzzle=prism.create(started.config);
+    const {patch_bay:patch}=await import('../../public/js/rebirth/touch-puzzles.mjs');
+    const puzzle=patch.create(started.config);
+    const field=await page.locator('.touch-field canvas').boundingBox();
+    const position=i=>[field.x+(12+(i%puzzle.cols+.5)*336/puzzle.cols)*field.width/360,field.y+(42+(Math.floor(i/puzzle.cols)+.5)*336/puzzle.rows)*field.height/420];
     await page.waitForTimeout(1450);
-    for(const [index,value] of Object.entries(puzzle.solution)){
-      if(puzzle.result)break;
-      if(puzzle.mirrors[index]!==value){
-        await page.getByRole('button',{name:`Клетка ${Number(index)+1}: Зеркало`,exact:true}).click();
-        prism.act(puzzle,'rotate',Number(index));
-      }
+    for(const wire of puzzle.solution){
+      await page.mouse.move(...position(wire[0]));
+      await page.mouse.down();
+      for(const i of wire.slice(1))await page.mouse.move(...position(i),{steps:6});
+      await page.mouse.up();
     }
     await page.getByRole('heading',{name:'Цель достигнута'}).waitFor();
-    await page.screenshot({path:path.join(shots,'prism-result.png'),animations:'disabled'});
+    await page.screenshot({path:path.join(shots,'patch-result.png'),animations:'disabled'});
     await page.getByRole('button',{name:'К играм',exact:true}).click();
     await page.getByRole('button',{name:'Сезон',exact:true}).click();
     await page.getByRole('heading',{name:'Сезонный пропуск'}).waitFor();
@@ -85,17 +86,27 @@ async function main(){
       await touch.route('https://telegram.org/**',(route)=>route.abort());
       await touch.goto(base+'/?dev=18',{waitUntil:'domcontentloaded'});
       await touch.getByRole('button',{name:'Игры',exact:true}).tap();
-      await touch.getByRole('heading',{name:'SOLAR SAIL',exact:true}).tap();
-      await touch.getByRole('dialog',{name:'SOLAR SAIL'}).getByRole('button',{name:'Начать',exact:true}).tap();
-      const accelerator=touch.locator('[data-action=right]');
-      await accelerator.waitFor();
-      const box=await accelerator.boundingBox();
       const cdp=await phone.newCDPSession(touch);
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
-      await touch.waitForFunction(()=>[...document.querySelectorAll('.rb-metrics dd')].some((el)=>el.previousElementSibling?.textContent==='Скорость' && Number(el.textContent)>0.5));
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-      await touch.screenshot({path:path.join(shots,'touch-solar-sail.png'),animations:'disabled'});
-      await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
+      for(const name of names){
+        await touch.getByRole('heading',{name,exact:true}).tap();
+        await touch.getByRole('button',{name:'Начать',exact:true}).tap();
+        const canvas=touch.locator('.touch-field canvas');
+        await canvas.waitFor();
+        const field=await canvas.boundingBox();
+        assert.equal(await touch.locator('.rb-controls').count(),0);
+        const point=(x,y)=>({x:field.x+x*field.width/360,y:field.y+y*field.height/420});
+        const isOrbit=name==='ORBIT FLICK';
+        const start=isOrbit?point(180,350):point(100,185);
+        const end=isOrbit?point(135,400):point(225,185);
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+        await touch.locator('.touch-coach').waitFor({state:'detached'});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[end]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        if(isOrbit)await touch.waitForFunction(()=>[...document.querySelectorAll('.rb-metrics dd')].at(-1)?.textContent!=='—');
+        await touch.screenshot({path:path.join(shots,'touch-'+name.toLowerCase().replaceAll(' ','-')+'.png'),animations:'disabled'});
+        await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
+        await touch.getByRole('dialog',{name}).waitFor({state:'detached',timeout:3000});
+      }
     } finally { await phone.close(); }
     const token=process.env.TEST_BOT_TOKEN;
     if(token){
@@ -106,7 +117,7 @@ async function main(){
       for(const width of [390,1280]){
         await page.setViewportSize({width,height:960});
         await page.goto(base+'/admin',{waitUntil:'domcontentloaded'});
-        await page.getByRole('heading',{name:'Управление DARKGAMES'}).waitFor();
+        await page.getByRole('heading',{name:'Управление DARK GAME'}).waitFor();
         await page.getByRole('heading',{name:'Промокоды',exact:true}).waitFor();
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Admin ${width}px`);
         await page.screenshot({path:path.join(shots,`admin-${width}.png`),animations:'disabled'});
@@ -161,7 +172,7 @@ async function main(){
       } finally {await late.close();}
     }
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 6 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 8 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});
