@@ -1,3 +1,5 @@
+import { gameIcons } from './rebirth/game-icons.mjs';
+import { pigments } from './rebirth/cosmetic-palette.mjs';
 import { tg } from './api.js';
 import { state } from './state.js';
 import { settings, sfx, dprCap as _dpr } from './settings.js';
@@ -70,7 +72,7 @@ const ICONS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   users: '<circle cx="9" cy="9" r="3.5"/><path d="M2.5 19c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 6a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.2 3.5 4.5"/>',
 };
-export const icon = (name) => svg(ICONS[name] || '');
+export const icon = (name) => svg(gameIcons[name.replace(/_run$/, '')] || ICONS[name] || '');
 
 export function toast(msg, kind = '') {
   const el = $('#toast');
@@ -94,7 +96,13 @@ export function avatar(p, size = 56) {
   const inner = h('div', { class: 'in' });
   const letter = (p.name || '?').trim().charAt(0).toUpperCase();
   inner.textContent = letter;
-  if (p.photoUrl) {
+  const emblem=p.avatar?.startsWith('studio-avatar-')&&pigments[p.avatar.slice(14)];
+  if(emblem){
+    inner.style.setProperty('--swatch',emblem[1]);
+    inner.style.setProperty('--shade',emblem[2]);
+    inner.classList.add('studio-avatar');
+    inner.replaceChildren(icon(Object.keys(gameIcons)[Object.keys(pigments).indexOf(p.avatar.slice(14))%8]));
+  } else if (p.photoUrl) {
     const img = h('img', { src: p.photoUrl, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' });
     img.addEventListener('error', () => img.remove());
     inner.append(img);

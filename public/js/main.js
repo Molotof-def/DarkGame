@@ -26,7 +26,7 @@ function configureTelegram() {
 configureTelegram();
 window.addEventListener('dg:telegram-ready',configureTelegram);
 
-const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,
+const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,shop:root=>profile(root,'shop'),
   admin: async(root) => {
     if(!state.me.isAdmin){root.textContent='Доступ закрыт';return;}
     root.append(h('h1',{class:'page-title'},'Управление DARK GAME'));
@@ -40,7 +40,8 @@ let renderToken = 0;
 
 function drawNav() {
   const items = NAV;
-  $('#sectionName').textContent = NAV.find(([id]) => id === state.tab)?.[1] || '';
+  const currentTab=state.tab==='shop'?'profile':state.tab;
+  $('#sectionName').textContent = NAV.find(([id]) => id === currentTab)?.[1] || '';
   $('#nav').replaceChildren(...items.map(([id, label, ic]) => h('button', { class: state.tab === id ? 'on' : '', 'aria-current': state.tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic), label)));
 }
 async function go(tab) {

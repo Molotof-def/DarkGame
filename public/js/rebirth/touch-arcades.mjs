@@ -29,14 +29,14 @@ export const canyon_rush={
 
 export const pulse_stage={
   realtime:true,maxTicks:1690,allowedMask:15,actions:{},gesture:'lanes',
-  create({seed,level,difficulty}){
-    const r=random(seed),beat=23-difficulty*2,notes=[];
+  create({seed,level,difficulty,survivalWave=0}){
+    const r=random(seed),beat=Math.max(11,23-difficulty*2-Math.floor(survivalWave/2)),notes=[];
     for(let i=0;i<36+level*3;i++){
       const lane=i<4?i:Math.floor(r(4)),at=75+i*beat;
       notes.push({lane,at,len:i>6&&i%7===0?beat-4:0});
       if(level>2&&i>8&&i%8===0)notes.push({lane:(lane+2)%4,at:at+Math.ceil(beat/2),len:0});
     }
-    return {level,window:7-difficulty,notes,beat,tick:0,previous:0,hits:0,misses:0,combo:0,best:0,signal:0,score:0};
+    return {level,survivalWave,window:7-difficulty,notes,beat,tick:0,previous:0,hits:0,misses:0,combo:0,best:0,signal:0,score:0};
   },
   tick(s,mask){
     s.tick++;
@@ -52,7 +52,9 @@ export const pulse_stage={
       if(n.len && Math.abs(delta)<=s.window && (edge&bit)){n.holding=true;continue;}
       if(delta>s.window){n.done='miss';s.combo=0;s.misses++;}
     }
-    if(s.tick>=Math.min(this.maxTicks,s.notes.at(-1).at+30))result(s,s.hits>=Math.ceil(s.notes.length*(s.level>4?.76:.64)),s.score);
+    const quota=Math.ceil(s.notes.length*(s.level>4?.76:.64));
+    if(s.tick>=Math.min(this.maxTicks,s.notes.at(-1).at+30)||(s.survivalWave&&s.misses>s.notes.length-quota))
+      result(s,s.hits>=quota,s.score);
   },
   view(s){return metrics(s,s.tick<65?'Касайся дорожек на линии удара':'Длинная нота — удерживай до конца',[
     ['Точно',s.hits],['Пропущено',s.misses],['Серия',s.combo]]);}
@@ -60,9 +62,9 @@ export const pulse_stage={
 
 export const crystal_sort={
   realtime:true,maxTicks:1700,allowedMask:4096,actions:{},gesture:'sort',
-  create({seed,level,difficulty}){
+  create({seed,level,difficulty,survivalWave=0}){
     const r=random(seed),count=16+level;
-    return {level,tick:0,speed:.9+level*.045+difficulty*.1,items:range(count).map(i=>({i,color:Math.floor(r(level<3?3:4)),at:35+i*(59-difficulty*5),x:46+Math.floor(r(4))*89})),
+    return {level,survivalWave,tick:0,speed:.9+level*.045+difficulty*.1,items:range(count).map(i=>({i,color:Math.floor(r(level<3?3:4)),at:35+i*(Math.max(28,59-difficulty*5-survivalWave*2)),x:46+Math.floor(r(4))*89})),
       held:null,prev:false,pointer:null,saved:0,missed:0,signal:0,quota:Math.ceil(count*(.69+difficulty*.045)),colors:level<3?3:4};
   },
   tick(s,input){
@@ -78,7 +80,7 @@ export const crystal_sort={
     }
     s.pointer=point;s.prev=down;
     for(const o of s.items)if(!o.done&&o!==s.held&&itemY(s,o)>326){o.done=true;s.missed++;}
-    if(s.items.every(o=>o.done)||s.tick===this.maxTicks)result(s,s.saved>=s.quota,s.saved*110-s.missed*30);
+    if(s.items.every(o=>o.done)||s.tick===this.maxTicks||(s.survivalWave&&s.missed>s.items.length-s.quota))result(s,s.saved>=s.quota,s.saved*110-s.missed*30);
   },
   view(s){return metrics(s,s.tick<130?'Перетащи кристалл в ячейку его цвета':'Сортируй, пока партия на ленте',[
     ['Готово',s.saved+'/'+s.quota],['Пропущено',s.missed]]);}

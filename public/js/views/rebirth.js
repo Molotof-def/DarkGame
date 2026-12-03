@@ -15,7 +15,7 @@ const play = async (id) => {
 };
 
 function cover(id, eager = false, thumbnail = false) {
-  return h('img', { class: 'cover', src: `/media/${id}.webp`, alt: '', loading: eager || thumbnail ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
+  return h('img', { class: 'cover', src: `/media/${id.replace(/_run$/,'')}.webp`, alt: '', loading: eager || thumbnail ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
 }
 
 function gameTile(id, stats, fav, onChange) {
@@ -29,7 +29,7 @@ function gameTile(id, stats, fav, onChange) {
   return h('article', { class: 'game-tile' },
     h('button', { class: 'game-tile-link', onclick: () => play(id) },
       h('div', { class: 'tile-cover' }, cover(id)),
-      h('div', { class: 'tile-text' }, h('span', { class: 'game-genre' }, genre), h('h3', {}, name), h('p', {}, description),
+      h('div', { class: 'tile-text' }, h('span', { class: 'game-genre' }, icon(id), genre), h('h3', {}, name), h('p', {}, description),
         h('span',{class:'tile-cta'},icon('play'),'Играть'),
         stats?.best ? h('p', { class: 'tile-record' }, `Рекорд · ${fmt(stats.best)}`) : null)),
     star);
@@ -58,7 +58,7 @@ export async function hub(root) {
     featured.dataset.game = id;
     featured.replaceChildren(cover(id,true),
       h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),
-        h('div',{class:'feature-actions'},h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть'),h('span',{},genre))));
+        h('div',{class:'feature-actions'},h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть'),h('span',{class:'feature-genre'},icon(id),genre))));
     for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
   }
   for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
@@ -76,8 +76,10 @@ export async function hub(root) {
     h('section', { class: 'panel' }, sectionHeader('Друзья', 'Список', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
   const quick = [...favorites()].filter((id) => SPOTLIGHT.includes(id));
   root.append(
-    h('div',{class:'hub-heading'},h('h1',{class:'page-title'},'Игровой центр'),
-      h('button',{class:'text-button',onclick:()=>nav('games')},'Каталог игр',icon('arrow'))),
+    h('div',{class:'hub-heading'},h('div',{class:'hub-title'},h('h1',{class:'page-title'},'Игровой центр'),h('p',{},'Бесконечные забеги и личные рекорды')),
+      h('div',{class:'hub-tools'},
+        h('button',{class:'text-button',onclick:()=>nav('shop')},icon('star'),'Косметика'),
+        h('button',{class:'text-button',onclick:()=>nav('games')},'Каталог игр',icon('arrow')))),
     h('div',{class:'flight-deck'},featured,switcher),
     h('div',{class:'dashboard-layout'},h('div',{class:'dashboard-main'},
       h('section',{class:'panel'},sectionHeader('Недавние игры'),current),

@@ -1,3 +1,4 @@
+import { endurance, originalGame, RUN_TICKS, RUN_ACTIONS } from './endless.mjs';
 import { TOUCH_GAMES } from './touch-meta.mjs';
 import { FRONTIER } from './frontier-meta.mjs';
 import { GAMES } from './catalog.mjs';
@@ -24,24 +25,32 @@ const games = {
 const variants = new Set(['scout','guardian','tech']);
 export function options(id, input = {}) {
   if(!Object.hasOwn(GAMES,id))return null;
+  const base=originalGame(id);
   const { level=1, difficulty=2, variant='scout', mode='campaign' } = input;
-  if(!Number.isInteger(level)||level<1||level>games[id][2]||!Number.isInteger(difficulty)||difficulty<1||difficulty>3||!variants.has(variant))return null;
+  if(!Number.isInteger(level)||level<1||level>games[base][2]||!Number.isInteger(difficulty)||difficulty<1||difficulty>3||!variants.has(variant))return null;
   if(mode!=='campaign'&&(id!=='circuit_architect'||!['daily','free'].includes(mode)))return null;
+  if(base!==id)return {level:1,difficulty,variant,mode:'endless'};
   return { level,difficulty,variant,mode };
 }
-export const levelCount = (id) => games[id][2];
+export const levelCount = (id) => games[originalGame(id)][2];
 export async function getEngine(id) {
-  const [file,name]=games[id];
+  const base=originalGame(id);
+  const [file,name,maxLevel]=games[base];
   const module=await import(file);
-  return name ? module[name] : module;
+  const engine=name ? module[name] : module;
+  return base===id?engine:endurance(base,engine,maxLevel);
 }
 export async function replay(id, config, log, elapsed) {
   const engine=await getEngine(id);
   const state=engine.create(config);
-  if(!Array.isArray(log)||log.length<1||log.length>2100||config.mode==='free')return null;
+  if(!Array.isArray(log)||log.length<1||log.length>(config.mode==='endless'?RUN_TICKS+1:2100)||config.mode==='free')return null;
   if(engine.realtime){
     let ticks=0;
-    for(const entry of log){
+    for(const [index,entry] of log.entries()){
+      if(config.mode==='endless'&&entry?.[0]==='bank'){
+        if(state.result||index!==log.length-1||entry.length!==1||!engine.act(state,'bank'))return null;
+        break;
+      }
       if(!Array.isArray(entry)||entry.length!==2)return null;
       const [mask, frames]=entry;
       if(!Number.isInteger(mask)||mask<0||mask>engine.allowedMask||!Number.isInteger(frames)||frames<1||(ticks+=frames)>engine.maxTicks)return null;
@@ -49,7 +58,7 @@ export async function replay(id, config, log, elapsed) {
       for(let i=0;i<frames;i++){if(state.result)return null;engine.tick(state,mask);}
     }
   } else {
-    if(log.length>240||elapsed<Math.max(1300,log.length*85))return null;
+    if(log.length>(config.mode==='endless'?RUN_ACTIONS+1:240)||elapsed<Math.max(1300,log.length*85))return null;
     for(const entry of log){
       if(state.result||!Array.isArray(entry)||entry.length>2||typeof entry[0]!=='string'||!engine.act(state,entry[0],entry[1]))return null;
     }

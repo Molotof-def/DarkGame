@@ -15,7 +15,7 @@ export function bloomPick(s,x,y){
   const index=s.colors.findIndex((_,i)=>Math.hypot(bloomPos(i)[0]-x,bloomPos(i)[1]-y)<21);
   return index<0?null:s.colors[index];
 }
-export function drawExpansion(c,id,s,reduced){
+export function drawExpansion(c,id,s,{reduced,skin,effect}){
   c.fillStyle=id==='dive_veil'?'#10252d':'#24221e';c.fillRect(0,0,360,420);
   if(id==='hex_bloom'){
     const owned=new Set(s.owned);
@@ -51,7 +51,7 @@ export function drawExpansion(c,id,s,reduced){
   }
   circle(c,s.dock.x,s.dock.y,21,s.pearls.length?'#22434d':'#5f9e89','#8bdec4');
   circle(c,s.dock.x,s.dock.y,13,'#153e48');
-  if(!reduced&&s.last&&s.tick-s.last<14)circle(c,s.x,s.y,15+(s.tick-s.last)*1.8,'#80e9c72a','#bdfce4');
-  poly(c,[[s.x,s.y-17],[s.x+23,s.y+8],[s.x+9,s.y+6],[s.x,s.y+14],[s.x-9,s.y+6],[s.x-23,s.y+8]],'#cef5e8','#5fbdbe');
+  if(!reduced&&s.last&&s.tick-s.last<14)circle(c,s.x,s.y,15+(s.tick-s.last)*1.8,(effect||'#80e9c7')+'2a',effect||'#bdfce4');
+  poly(c,[[s.x,s.y-17],[s.x+23,s.y+8],[s.x+9,s.y+6],[s.x,s.y+14],[s.x-9,s.y+6],[s.x-23,s.y+8]],skin||'#cef5e8','#5fbdbe');
   circle(c,s.x,s.y-2,5,'#306272');
 }

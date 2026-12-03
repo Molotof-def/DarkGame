@@ -2,9 +2,9 @@ import {random,range,limit,outcome} from './tools.mjs';
 
 export const dive_veil = {
   gesture:'sort',actions:{},realtime:true,maxTicks:1800,allowedMask:4096,
-  create({seed,level,difficulty}){
+  create({seed,level,difficulty,survivalWave=0}){
     const rng=random(seed),count=3+Math.floor(level/2);
-    return {level,difficulty,tick:0,x:180,y:365,signal:0,last:0,oxygen:100,found:0,
+    return {level,difficulty,tick:0,x:180,y:365,signal:0,last:0,oxygen:Math.max(75,100-survivalWave*2),found:0,
       pearls:range(count).map((i)=>({x:(i%2?240:65)+rng(54),y:62+i*45})),
       eddies:range(2+Math.floor(level/2)).map((i)=>({x:95+rng(170),y:95+i*48,phase:rng(7),r:19+difficulty*4})),
       dock:{x:180,y:365},count};

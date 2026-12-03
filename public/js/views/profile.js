@@ -1,3 +1,4 @@
+import { pigments } from '../rebirth/cosmetic-palette.mjs';
 import { h, icon, avatar, rankChip, bar, fmt, toast, haptic, timeAgo, skeletons, openSheet, safeClass } from '../ui.js';
 import { api } from '../api.js';
 import { GAMES } from '../rebirth/catalog.mjs';
@@ -16,8 +17,8 @@ function card(p, extra) {
     p.badges && p.badges.length ? h('div', { class: 'badges' }, p.badges.map((b) => h('span', { class: 'badge', title: b.title }, b.badge))) : null);
 }
 
-export async function profile(root) {
-  let tab = 'overview';
+export async function profile(root, initialTab = 'overview') {
+  let tab = initialTab;
   const seg = h('div', { class: 'seg' });
   const body = h('div', { class: 'stack' });
   const me = state.me;
@@ -67,23 +68,39 @@ async function hist(body) {
 async function shop(body) {
   const c = await api.get('/cosmetics');
   const meNow = { ...state.me };
-  const out = [h('div', { class: 'row between' }, h('span', { class: 'pill cy' }, `${fmt(c.tokens)} DT`), h('span', { class: 'sub' }, 'Нажми на предмет, чтобы надеть или купить'))];
+  const filters=h('div',{class:'cosmetic-filters','aria-label':'Категория косметики'});
+  const selected=new Set(['all']);
+  const out = [
+    h('div',{class:'shop-heading'},h('div',{},h('h2',{},'Косметика'),h('p',{class:'sub'},'Двенадцать цветовых серий для профиля и игр')),h('span',{class:'pill cy'},`${fmt(c.tokens)} DT`)),
+    filters
+  ];
+  const show=type=>{
+    selected.clear();selected.add(type);
+    for(const button of filters.children)button.setAttribute('aria-pressed',String(selected.has(button.dataset.type)));
+    for(const section of body.querySelectorAll('[data-cosmetic-type]'))section.hidden=type!=='all'&&section.dataset.cosmeticType!==type;
+  };
+  for(const [type,label] of [['all','Все'],...Object.entries(TYPE_NAMES)])filters.append(
+    h('button',{class:'btn ghost sm',dataset:{type},onclick:()=>show(type)},label));
   for (const type of Object.keys(TYPE_NAMES)) {
-    out.push(h('h3', {}, TYPE_NAMES[type]));
-    out.push(h('div', { class: 'shop' }, c.items.filter((i) => i.type === type).map((i) => {
-      const prev = type === 'frame' ? avatar({ ...meNow, frame: i.id }, 44) : type === 'background' ? h('div', { class: `swatch pbg b-${safeClass(i.id)}`, style: { padding: 0 } }) : h('div', { class: 'swatch t' }, i.name);
+    out.push(h('section',{class:'cosmetic-section',dataset:{cosmeticType:type}},h('h3', {}, TYPE_NAMES[type]),h('div', { class: 'shop' }, c.items.filter((i) => i.type === type).sort((a,b)=>Number(b.id.startsWith('studio-'))-Number(a.id.startsWith('studio-'))).map((i) => {
+      const pigment=i.id.startsWith('studio-')?pigments[i.id.split('-').at(-1)]:null;
+      const preview=type==='avatar'&&pigment?avatar({...meNow,avatar:i.id},42):pigment&&h('div',{class:`studio-swatch studio-${type}`,style:{'--swatch':pigment[1],'--shade':pigment[2]},'aria-hidden':'true'},h('i',{}));
+      const prev = preview || (type === 'frame' ? avatar({ ...meNow, frame: i.id }, 44) : type === 'background' ? h('div', { class: `swatch pbg b-${safeClass(i.id)}`, style: { padding: 0 } }) : h('div', { class: 'swatch t' }, i.name));
       const label = type==='collection' && i.owned ? 'В коллекции' : i.equipped ? 'Надето' : i.owned ? 'Надеть' : i.canBuy ? `Купить · ${i.price} DT` : i.unlockable && i.price ? `${i.price} DT` : i.req ? i.req : 'Недоступно';
       return h('div', { class: `shopi ${i.equipped ? 'eq' : ''}` }, type === 'title' ? prev : h('div', { class: 'swatch' }, prev), type === 'title' ? null : h('div', { class: 'iname' }, i.name),
-        h('button', { class: `btn sm ${i.owned || i.canBuy ? '' : 'ghost'} block`, disabled: i.equipped || (type==='collection'&&i.owned) || (!i.owned && !i.canBuy), style: { fontSize: '11px' }, onclick: async () => {
+        h('button', { class: `btn sm ${i.owned || i.canBuy ? '' : 'ghost'} block`, disabled: i.equipped || (type==='collection'&&i.owned) || (!i.owned && !i.canBuy), style: { fontSize: '11px' }, onclick: async (event) => {
+          const button=event.currentTarget;
+          button.disabled=true;
           try {
             if (!i.owned) await api.post('/cosmetics/buy', { type: i.type, id: i.id });
             if(type !== 'collection') await api.post('/profile/equip', { type: i.type, id: i.id });
             haptic('success'); toast(`${i.name} надето`, 'ok'); await refreshMe(); window.dispatchEvent(new CustomEvent('dg:rerender'));
-          } catch (e) { toast(e.message, 'err'); }
+          } catch (e) { toast(e.message, 'err'); button.disabled=false; }
         } }, label));
-    })));
+    }))));
   }
   body.replaceChildren(...out);
+  show('all');
 }
 
 export async function showPlayer(id) {

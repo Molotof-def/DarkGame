@@ -1,3 +1,5 @@
+import { cosmeticColor } from './cosmetic-palette.mjs';
+import { originalGame } from './endless.mjs';
 import { TOUCH_GAMES } from './touch-meta.mjs';
 import { FRONTIER } from './frontier-meta.mjs';
 import { api, tg } from '../api.js';
@@ -20,17 +22,19 @@ const VARIANTS = {
 const names = { 'up':'↑',down:'↓',left:'←',right:'→' };
 let open = false;
 
-export async function openGame(id) {
-  if(open||!Object.hasOwn(GAMES,id))return;
+export async function openGame(gameId) {
+  const id=originalGame(gameId);
+  const endless=id!==gameId;
+  if(open||!Object.hasOwn(GAMES,gameId))return;
   open=true;
-  const [name,genre,description,baseColor]=GAMES[id];
-  const color=state.me?.skin==='skin-gold'?'#f8cb86':state.me?.skin==='skin-neon'?'#98f8ea':baseColor;
+  const [name,genre,description,baseColor]=GAMES[gameId];
+  const color=cosmeticColor(state.me?.skin)||baseColor;
   const previous = document.activeElement;
   const screen = h('div',{class:'rb-game',role:'dialog','aria-modal':'true','aria-label':name,tabindex:-1,style:{'--game-accent':color},dataset:{game:id}});
   const content = h('div',{class:'rb-game-content'});
   const closeButton = h('button',{class:'icon-btn','aria-label':'Закрыть игру',onclick:close,onpointerup:event=>{if(gestureGame&&event.pointerType==='touch')close();}},icon('close'));
   const pauseButton = h('button',{class:'icon-btn hidden','aria-label':'Пауза',onclick:pause},icon('pause'));
-  screen.append(h('header',{class:'rb-game-header'},h('div',{class:'row'},closeButton,h('strong',{},name)),pauseButton),content);
+  screen.append(h('header',{class:'rb-game-header'},h('div',{class:'row'},closeButton,icon(gameId),h('strong',{},name)),pauseButton),content);
   document.querySelector('#gameRoot').append(screen);
   document.body.classList.add('game-open');
   document.querySelector('#app').inert=true;
@@ -39,11 +43,14 @@ export async function openGame(id) {
   let game=null,session=null,config=null,log=[],frame=0,last=0,lag=0,ended=false,closing=false,paused=false,active=false,busy=false;
   let engine;
   let held = new Map(), pulse = 0, queue=Promise.resolve(), overlay=null, mode='campaign', ghost=null, ghostRun=0, ghostTicks=0;
-  let canvas, drawn, notice, metrics, boards, tools, selected=null;
-  let drawFunc, bindTouch, touch, teaching, shot=false;
+  let canvas, drawn, notice, metrics, boards, tools, bank, selected=null;
+  let drawFunc, bindTouch, touch, teaching, shot=false, lastWave=1, lastPaint=0, burstAt=0, effectFrame=0;
   const gestureGame=TOUCH_GAMES[id];
   let flightStarted=!gestureGame;
-  const paintTouch=()=>{ if(canvas&&drawn&&game) drawFunc(drawn,id,engine.view(game),color,touch?.view()); };
+  function touchVisual(){
+    return {...touch?.view(),spark:Math.max(0,1-(performance.now()-burstAt)/380),detail:settings.quality!=='low',contrast:settings.contrast,skin:cosmeticColor(state.me?.skin),effect:cosmeticColor(state.me?.effect?.replace('studio-effect-','studio-skin-'))};
+  }
+  const paintTouch=()=>{ if(canvas&&drawn&&game) drawFunc(drawn,id,engine.view(game),color,touchVisual()); };
   function revealField(){
     teaching?.remove();
     if(flightStarted||!engine.realtime)return;
@@ -52,6 +59,7 @@ export async function openGame(id) {
   const gameKey = id==='echo_arena'?RHYTHM:KEY;
   const cleanup = () => {
     cancelAnimationFrame(frame);
+    cancelAnimationFrame(effectFrame);
     document.removeEventListener('keydown',down);
     document.removeEventListener('keyup',up);
     window.removeEventListener('blur',blur);
@@ -136,18 +144,20 @@ export async function openGame(id) {
   }
   function act(action,index) {
     if(!active||paused||ended||shot)return;
+    const previous=game.inner||game;
     if(engine.act(game,action,index)){
       if(session)log.push(index===undefined?[action]:[action,index]);
+      if(gestureGame&&['grow','launch','move','wire'].includes(action))burstAt=performance.now();
       sfx('tap');render();
-      if(engine.gesture==='launch'&&settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      if(action==='launch'&&previous.path?.length&&settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
         shot=true;
         const start=performance.now();
-        const view=engine.view(game);
+        const view={...engine.view(game),state:previous};
         function animate(now){
           if(closing)return;
           const i=Math.floor((now-start)/7);
-          if(i<game.path.length){
-            drawFunc(drawn,id,view,color,{ball:game.path[i]});frame=requestAnimationFrame(animate);
+          if(i<previous.path.length){
+            drawFunc(drawn,id,view,color,{...touchVisual(),ball:previous.path[i]});frame=requestAnimationFrame(animate);
           } else {
             shot=false;paintTouch();
             if(game.result)finish();
@@ -158,6 +168,15 @@ export async function openGame(id) {
       }
       if(gestureGame)paintTouch();
       if(game.result)finish();
+      else if(gestureGame&&!engine.realtime&&settings.effects){
+        cancelAnimationFrame(effectFrame);
+        function animateFeedback(){
+          if(closing||ended||paused||shot)return;
+          paintTouch();
+          if(performance.now()-burstAt<380)effectFrame=requestAnimationFrame(animateFeedback);
+        }
+        effectFrame=requestAnimationFrame(animateFeedback);
+      }
       return true;
     }
   }
@@ -176,9 +195,10 @@ export async function openGame(id) {
       const soundBefore=game.hits;
       const signalBefore=game.signal;
       engine.tick(game,mask);
-      addRun(mask);
-      if(game.signal!==signalBefore && game.signal!==undefined){sfx('ok');if(gestureGame)haptic('light');}
-      if(id==='pulse_stage'&&game.tick>=75&&(game.tick-75)%game.beat===0)sfx((game.tick-75)%(game.beat*4)===0?'ok':'tick');
+      if(session)addRun(mask);
+      if(game.signal!==signalBefore && game.signal!==undefined){burstAt=now;sfx('ok');if(gestureGame)haptic('light');}
+      const chart=game.inner||game;
+      if(settings.beats&&id==='pulse_stage'&&chart.tick>=75&&(chart.tick-75)%chart.beat===0)sfx((chart.tick-75)%(chart.beat*4)===0?'ok':'tick');
       if(id==='echo_arena'){
         const beat=game.beat && game.tick>=72 ? (game.tick-72)/game.beat : -1;
         if(Number.isInteger(beat)&&beat>=0)sfx(beat%4===0?'ok':'tick');
@@ -192,7 +212,10 @@ export async function openGame(id) {
     }
     const v=engine.view(game);
     if(ghost)v.state.ghost=ghost.state;
-    drawFunc(drawn,id,v,color,touch?.view());
+    if(!gestureGame||game.result||settings.fps!==30||now-lastPaint>=32){
+      lastPaint=now;
+      drawFunc(drawn,id,v,color,gestureGame?touchVisual():undefined);
+    }
     if(game.tick%5<2)render(v);
     if(game.result)finish();else frame=requestAnimationFrame(loop);
   }
@@ -210,6 +233,13 @@ export async function openGame(id) {
     return grid;
   }
   function render(v=engine.view(game)) {
+    if(endless&&game.wave!==lastWave){
+      lastWave=game.wave;
+      if(settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        canvas?.animate([{filter:'brightness(1.16)'},{filter:'brightness(1)'}],{duration:280,easing:'ease-out'});
+      }
+    }
+    if(bank)bank.disabled=!game.cleared&&!(id==='canyon_rush'&&game.points>0);
     if(notice.textContent!==v.status)notice.textContent=v.status;
     const signature=JSON.stringify(v.metrics||[]);
     if(metrics.dataset.signature!==signature){
@@ -257,11 +287,12 @@ export async function openGame(id) {
       drawn.scale(dpr,dpr);
     }
     if(gestureGame){
-      touch=bindTouch(canvas,engine,game,act,revealField,paintTouch,()=>active&&!paused&&!ended&&!closing&&!shot);
+      touch=bindTouch(canvas,engine,()=>game.inner||game,act,revealField,paintTouch,()=>active&&!paused&&!ended&&!closing&&!shot);
       teaching=h('p',{class:'touch-coach'},gestureGame[5]);
-      const field=h('div',{class:'touch-field'},canvas,teaching);
+      const field=h('div',{class:'touch-field'},canvas,settings.hints?teaching:null);
       const undo=engine.gesture==='swipe'?h('button',{class:'btn ghost',onclick:()=>act('undo')},'Отменить ход'):null;
-      content.replaceChildren(notice,metrics,field,...(undo?[undo]:[]));
+      bank=endless?h('button',{class:'btn ghost',disabled:true,onclick:()=>act('bank')},'Завершить и сохранить'):null;
+      content.replaceChildren(notice,metrics,field,h('div',{class:'run-actions'},undo,bank));
       render(v);paintTouch();screen.focus();return;
     }
     for(const [action,label] of Object.entries(engine.actions)){
@@ -290,21 +321,22 @@ export async function openGame(id) {
     }
     content.replaceChildren(notice,metrics,canvas||boards,tools);
     render(v);
-    if(v.canvas){drawFunc(drawn,id,v,color,touch?.view());frame=requestAnimationFrame(loop);}
+    if(v.canvas){drawFunc(drawn,id,v,color,gestureGame?touchVisual():undefined);frame=requestAnimationFrame(loop);}
     if(!v.canvas)notice.setAttribute('aria-live','polite');else notice.setAttribute('aria-live','off');
     closeButton.blur();screen.tabIndex=-1;screen.focus();
   }
   function showResult(response) {
     if(closing)return;
     content.replaceChildren(h('section',{class:'panel rb-result'},
-      h('h2',{},response.won?'Цель достигнута':'Сессия завершена'),
+      h('h2',{},endless?'Итоги забега':response.won?'Цель достигнута':'Сессия завершена'),
       h('strong',{class:'rb-result-score'},fmt(response.score)),
       h('p',{},response.personalBest?'Личный рекорд':'Очки'),
+      endless?h('p',{class:'sub'},`Серии: ${response.stats?.waves||0}`):null,
       h('div',{class:'result-payout'},response.practice?'Тренировка · без начисления наград':`+${response.xp} EXP · +${response.tokens} DarkToken`),
       (response.levelUp||state.me?.effect==='effect-spark'&&response.won)?h('p',{class:'rb-level-up'},response.levelUp?`Новый уровень: ${response.level}`:'Резонанс'):null,
       (response.achievements||[]).map((a)=>h('p',{},a.title)),
       h('div',{class:'row'},
-        h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(id);}},'Ещё раз'),
+        h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(gameId);}},'Ещё раз'),
         h('button',{class:'btn ghost',onclick:close},'К играм'))));
     haptic(response.won?'success':'light');sfx(response.won?'win':'end');
     if(session)refreshMe().catch(()=>{});
@@ -336,16 +368,16 @@ export async function openGame(id) {
   }
   async function menu() {
     content.replaceChildren(h('p',{role:'status'},'Загрузка игры…'));
-    engine=await getEngine(id);
+    engine=await getEngine(gameId);
     if(gestureGame){
       ({drawTouch:drawFunc}=await import('./touch-draw.mjs'));
       ({bindTouch}=await import('./touch-input.mjs'));
     } else if(engine.realtime)drawFunc=FRONTIER[id]?(await import('./frontier-draw.mjs')).drawFlight:(await import('./draw.mjs')).canvasDraw;
     if(closing)return;
-    const info=state.me ? api.get(`/games/${id}/progress`).catch(()=>null) : null;
+    const info=state.me ? api.get(`/games/${gameId}/progress`).catch(()=>null) : null;
     if(closing)return;
     const choices=h('select',{id:'rb-difficulty'},h('option',{value:1},'Лёгкая'),h('option',{value:2,selected:true},'Обычная'),h('option',{value:3},'Высокая'));
-    const levels=h('select',{id:'rb-level'},Array.from({length:levelCount(id)},(_,i)=>
+    const levels=endless?null:h('select',{id:'rb-level'},Array.from({length:levelCount(id)},(_,i)=>
       h('option',{value:i+1,disabled:!guest&&i>0,selected:i===0},`Этап ${i+1}`)));
     const variants=VARIANTS[id]?h('select',{id:'rb-variant'},VARIANTS[id].map((title,i)=>h('option',{value:['scout','guardian','tech'][i]},title))):null;
     const modes=id==='circuit_architect'?h('select',{id:'rb-mode'},h('option',{value:'campaign'},'Кампания'),h('option',{value:'daily'},'Задача дня'),h('option',{value:'free'},'Свободная сборка')):null;
@@ -359,8 +391,8 @@ export async function openGame(id) {
       busy=true;go.disabled=true;sfx('light');
       try {
         mode=modes?.value||'campaign';
-        const values={difficulty:Number(choices.value),level:Number(levels.value),variant:variants?.value||'scout',mode};
-        const start=practice||mode==='free'?{ config:{...options(id,values),seed:String(Date.now()),revision:3} }:await api.post('/games/start',{game:id,...values});
+        const values={difficulty:Number(choices.value),level:Number(levels?.value||1),variant:variants?.value||'scout',mode};
+        const start=practice||mode==='free'?{ config:{...options(gameId,values),seed:String(Date.now()),revision:endless?4:3} }:await api.post('/games/start',{game:gameId,...values});
         if(closing){if(start.sessionId)api.post(`/games/${start.sessionId}/action`,{type:'forfeit'}).catch(()=>{});return;}
         session=start.sessionId;config=start.config;game=engine.create(config);
         if(id==='neon_drift'&&config.ghost?.log)ghost={log:config.ghost.log,state:engine.create({...config,variant:config.ghost.variant})};
@@ -374,7 +406,7 @@ export async function openGame(id) {
     const record=h('p',{class:'sub'});
     info?.then(progress=>{
       if(!progress || closing || active)return;
-      for(const entry of levels.options)entry.disabled=Number(entry.value)>progress.unlocked;
+      for(const entry of levels?.options||[])entry.disabled=Number(entry.value)>progress.unlocked;
       if(progress.best)record.textContent=`Рекорд: ${fmt(progress.best)} · Матчей: ${progress.plays}`;
     });
     content.replaceChildren(h('section',{class:'panel rb-menu'},
@@ -394,10 +426,10 @@ export async function openGame(id) {
           void_survivor:'Корабль стреляет сам. Кнопка импульса отталкивает рой. Собери три кристалла, чтобы усилить корабль при активации.'
         })[id]||description),!FRONTIER[id]&&!gestureGame?h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'):null,
         h('div',{class:'rb-options'},
-          h('label',{},'Сложность',choices),h('label',{},'Уровень',levels),
+          h('label',{},'Сложность',choices),levels?h('label',{},'Уровень',levels):null,
           variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,
           modes?h('label',{},'Режим',modes):null,theme?h('label',{},id==='glitch_dungeon'?'Цвет экипировки':'Цвет мира',theme):null),
-        record,go,training,feedback)));
+        endless?h('p',{class:'run-note'},'Играй, пока держишься. После первой удачной серии можно сохранить результат.'):null,record,go,training,feedback)));
   }
   try { await menu(); }
   catch(error) { if(!closing)content.replaceChildren(h('p',{role:'alert'},error.message)); }

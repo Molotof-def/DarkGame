@@ -28,7 +28,7 @@ export async function platformAccount(root) {
     await refreshMe();return 'Настройки сохранены';
   },[
     ['privacy','Видимость активности',[['public','Все игроки'],['friends','Только друзья'],['hidden','Скрыт профиль и статус']]],
-    ['theme','Тема',[['rebirth','REBIRTH'],['ice','Лёд'],['ember','Уголь'],...(data.theme==='iris'?[['iris','Ирис']]:[])]],
+    ['theme','Тема',[['rebirth','REBIRTH'],['ice','Лёд'],['ember','Уголь'],...(!['rebirth','ice','ember'].includes(data.theme)?[[data.theme,'Текущая тема']]:[])]],
     ['favoriteGame','Любимая игра',[['','Не выбрана'],...Object.entries(GAMES).map(([id,v])=>[id,v[0]])]],
   ],'Сохранить');
   pref.elements.privacy.value=data.privacy;pref.elements.theme.value=data.theme;pref.elements.favoriteGame.value=data.favoriteGame||'';
