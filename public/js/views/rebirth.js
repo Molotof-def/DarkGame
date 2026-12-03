@@ -1,6 +1,6 @@
 import { h, icon, avatar, bar, fmt } from '../ui.js';
 import { api } from '../api.js';
-import { state } from '../state.js';
+import { state, refreshMe } from '../state.js';
 import { SPOTLIGHT, GAMES } from '../rebirth/catalog.mjs';
 
 
@@ -15,21 +15,22 @@ const play = async (id) => {
 };
 
 function cover(id, eager = false) {
-  return h('img', { class: 'cover', src: `/media/${id}.webp`, alt: '', loading: eager ? 'eager' : 'lazy', decoding: 'async' });
+  return h('img', { class: 'cover', src: `/media/${id}.webp`, alt: '', loading: eager ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
 }
 
 function gameTile(id, stats, fav, onChange) {
-  const [name, genre, description, color, symbol] = GAMES[id];
+  const [name, genre, description] = GAMES[id];
   const star = h('button', { type: 'button', class: 'favorite-button', 'aria-label': `Избранное: ${name}`, 'aria-pressed': String(fav.has(id)), onclick: () => {
     if (fav.has(id)) fav.delete(id); else fav.add(id);
     localStorage.setItem('dg-favorites', JSON.stringify([...fav]));
     star.setAttribute('aria-pressed', String(fav.has(id)));
     if(onChange)onChange();
   } }, icon('star'));
-  return h('article', { class: 'game-tile', style: { '--game-accent': color } },
+  return h('article', { class: 'game-tile' },
     h('button', { class: 'game-tile-link', onclick: () => play(id) },
-      h('div', { class: 'tile-cover' }, cover(id), icon(symbol)),
+      h('div', { class: 'tile-cover' }, cover(id)),
       h('div', { class: 'tile-text' }, h('span', { class: 'game-genre' }, genre), h('h3', {}, name), h('p', {}, description),
+        h('span',{class:'tile-cta'},icon('play'),'Играть'),
         stats?.best ? h('p', { class: 'tile-record' }, `Рекорд · ${fmt(stats.best)}`) : null)),
     star);
 }
@@ -53,34 +54,36 @@ export async function hub(root) {
   const featured = h('section', { class:'feature', 'aria-label':'Игровая витрина' });
   const switcher = h('div',{class:'feature-switcher','aria-label':'Выбор игры'});
   function feature(id){
-    const [name,,description,accent] = GAMES[id];
-    featured.style.setProperty('--game-accent',accent);
-    featured.replaceChildren(cover(id==='void_survivor'?'feature':id,true),
-      h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть')));
+    const [name,genre,description] = GAMES[id];
+    featured.dataset.game = id;
+    featured.replaceChildren(cover(id,true),
+      h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),
+        h('div',{class:'feature-actions'},h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть'),h('span',{},genre))));
     for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
   }
   for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
-    cover(id),h('span',{},GAMES[id][0])));
+    cover(id),h('span',{class:'switcher-label'},h('strong',{},GAMES[id][0]),h('small',{},GAMES[id][1]))));
   feature(SPOTLIGHT[0]);
   root.classList.add('landing');
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');
   const season = h('div', { class: 'panel-data' }, 'Загрузка сезона…');
   const current = h('div', { class: 'quick-list' }, 'История пока пуста');
   const news = h('div', { class: 'panel-data' }, 'Загрузка новостей…');
-  const right = h('aside', { class: 'dashboard-side' },
+  const right = h('aside', { class: 'dashboard-side', 'aria-label':'Прогресс' },
     playerPanel(me),
     h('section', { class: 'panel' }, sectionHeader('Сезон', 'Пропуск', () => nav('season')), season),
     h('section', { class: 'panel' }, sectionHeader('Задания', 'Все', () => nav('missions')), missions),
     h('section', { class: 'panel' }, sectionHeader('Друзья', 'Список', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
   const quick = [...favorites()].filter((id) => SPOTLIGHT.includes(id));
-  root.append(h('h1', { class: 'page-title' }, 'Игровой центр'),
-    h('div',{class:'mobile-player'},playerPanel(me)),
-    h('div', { class: 'dashboard-layout' }, h('div', { class: 'dashboard-main' }, h('div',{class:'flight-deck'},featured,switcher),
-      h('section', { class: 'panel' }, sectionHeader('Быстрый запуск'), quick.length
-        ? h('div', { class: 'quick-list' }, quick.map((id) => h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])))
-        : h('p', { class: 'panel-data' }, 'Добавь игры в избранное, чтобы видеть их здесь.')),
-      h('section', { class: 'panel' }, sectionHeader('Недавние игры'), current),
-      h('section', { class: 'panel' }, sectionHeader('Новости и события','Календарь',()=>nav('news')), news)), right));
+  root.append(
+    h('div',{class:'hub-heading'},h('h1',{class:'page-title'},'Игровой центр'),
+      h('button',{class:'text-button',onclick:()=>nav('games')},'Каталог игр',icon('arrow'))),
+    h('div',{class:'flight-deck'},featured,switcher),
+    h('div',{class:'dashboard-layout'},h('div',{class:'dashboard-main'},
+      h('section',{class:'panel'},sectionHeader('Недавние игры'),current),
+      quick.length ? h('section',{class:'panel'},sectionHeader('Избранное'),
+        h('div',{class:'quick-list'},quick.map(id=>h('button',{class:'text-button',onclick:()=>play(id)},icon('play'),GAMES[id][0])))) : null,
+      h('section',{class:'panel'},sectionHeader('Новости и события','Календарь',()=>nav('news')),news)),right));
   await Promise.allSettled([
     api.get('/missions').then((r) => {
       const items = (r.daily?.items || r.missions || []).slice(0, 3);
@@ -90,7 +93,7 @@ export async function hub(root) {
     api.get('/season').then((r) => { season.textContent = r.active ? `${r.active.name} · ${r.progress.level}/50` : 'Сейчас нет активного сезона'; }, () => { season.textContent = 'Не удалось загрузить сезон'; }),
     api.get('/matches').then((r) => {
       const rows = Array.isArray(r) ? r : r.matches || [];
-      const games = [...new Set(rows.map((match) => match.game).filter(id=>SPOTLIGHT.includes(id)))].slice(0, 5);
+      const games = [...new Set(rows.map((match) => match.game).filter(id=>SPOTLIGHT.includes(id)))].slice(0, 6);
       if (games.length) current.replaceChildren(...games.map((id) =>
         h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])));
     }, () => { current.textContent = 'История недоступна'; }),
@@ -137,14 +140,14 @@ export async function seasonView(root) {
   if (r.history?.length)root.append(h('section',{class:'panel stack'},h('h2',{},'Прошедшие сезоны'),r.history.map((s)=>h('p',{},s.name))));
   if (!r.active) { box.textContent = 'Сейчас нет активного сезона.'; return; }
   const progress = r.progress;
-  box.replaceChildren(h('h2', {}, r.active.name), h('p', {}, r.active.description),
-    h('p', { class: 'sub' }, `Уровень ${progress.level} из 50 · ${fmt(progress.xp)} EXP`),
-    h('div', { class: 'season-grid' }, r.rewards.map((reward) => h('article', { class: 'panel season-tile' },
+  box.replaceChildren(h('div',{class:'season-summary'},h('div',{},h('h2', {}, r.active.name), h('p', {}, r.active.description)),
+    h('div',{class:'season-progress'},h('p',{},`Уровень ${progress.level} из 50`),bar(progress.level*2),h('p',{class:'sub'},`${fmt(progress.xp)} EXP`))),
+    h('div', { class: 'season-grid' }, r.rewards.map((reward) => h('article', { class: 'panel season-tile', dataset:{status:reward.claimed?'claimed':reward.tier>progress.level?'locked':'ready'} },
       h('b', {}, reward.tier), h('span', {}, reward.name),
       h('button', { class: 'btn ghost', disabled: reward.claimed || reward.tier > progress.level, onclick: async (event) => {
         const button = event.currentTarget;
         button.disabled = true;
-        try { await api.post('/season/claim', { tier: reward.tier }); button.textContent = 'Получено'; refreshMe(); }
+        try { await api.post('/season/claim', { tier: reward.tier }); button.textContent = 'Получено'; button.closest('.season-tile').dataset.status = 'claimed'; refreshMe().catch(()=>{}); }
         catch (error) { button.textContent = error.message; button.disabled = false; }
-      } }, reward.claimed ? 'Получено' : 'Забрать')))));
+      } }, reward.claimed ? 'Получено' : reward.tier > progress.level ? 'Закрыто' : 'Забрать')))));
 }

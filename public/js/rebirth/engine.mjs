@@ -1,6 +1,9 @@
+import { FRONTIER } from './frontier-meta.mjs';
 import { GAMES } from './catalog.mjs';
 
+const flight = new Set(['solar_sail','phase_courier']);
 const games = {
+  ...Object.fromEntries(Object.entries(FRONTIER).map(([id,entry])=>[id,[flight.has(id)?'./frontier-flight.mjs':'./frontier-puzzles.mjs',id,entry[4]]])),
   void_survivor: ['./arcades.mjs','void_survivor',5],
   gravity_lab: ['./gravity.mjs',null,50],
   time_loop: ['./worlds.mjs','time_loop',4],

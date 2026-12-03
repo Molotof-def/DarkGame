@@ -18,7 +18,9 @@ export async function board(root) {
     scopeSeg.replaceChildren(...SCOPES.map(([v, n]) => h('button', { class: v === scope ? 'on' : '', onclick: () => { scope = v; drawSeg(); load(); } }, n)));
     gameSel.disabled = scope === 'weekly';
   }
-  root.append(h('div', {}, h('div', { class: 'eyebrow' }, 'Соревнование'), h('h2', {}, 'Таблицы лидеров')), h('div', { style: { height: '12px' } }), scopeSeg, h('div', { style: { height: '10px' } }), gameSel, meBox, h('div', { style: { height: '12px' } }), list, addRow);
+  list.classList.add('leaderboard-list');
+  root.append(h('h1',{class:'page-title'},'Таблицы лидеров'),
+    h('div',{class:'leaderboard-filters'},scopeSeg,gameSel),meBox,list,addRow);
   drawSeg();
 
   async function load() {

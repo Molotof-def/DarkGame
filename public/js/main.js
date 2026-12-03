@@ -18,8 +18,8 @@ function configureTelegram() {
   if(!tg)return;
   try {
     tg.ready(); tg.expand();
-    tg.setHeaderColor && tg.setHeaderColor('#080910');
-    tg.setBackgroundColor && tg.setBackgroundColor('#080910');
+    tg.setHeaderColor && tg.setHeaderColor('#101111');
+    tg.setBackgroundColor && tg.setBackgroundColor('#101111');
   } catch (_) { /* older clients */ }
 }
 
@@ -40,6 +40,7 @@ let renderToken = 0;
 
 function drawNav() {
   const items = NAV;
+  $('#sectionName').textContent = NAV.find(([id]) => id === state.tab)?.[1] || '';
   $('#nav').replaceChildren(...items.map(([id, label, ic]) => h('button', { class: state.tab === id ? 'on' : '', 'aria-current': state.tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic), label)));
 }
 async function go(tab) {

@@ -22,7 +22,8 @@ export async function profile(root) {
   const body = h('div', { class: 'stack' });
   const me = state.me;
   const need = me.xpNeed || 1;
-  root.append(
+  root.classList.add('profile-page');
+  root.append(h('h1',{class:'page-title'},'Профиль'),
     card(me, h('div', { style: { marginTop: '14px' } }, bar(me.level >= 200 ? 100 : (me.xp / need) * 100), h('div', { class: 'sub mono', style: { marginTop: '6px' } }, `${fmt(me.xp)} / ${fmt(need)} EXP${me.nextRank ? ` · до ${me.nextRank.id}: ${fmt(Math.max(0, me.nextRank.at - me.rating))}` : ''}`))),
     h('div',{class:'catalog-filters',style:{margin:'8px 0'}},
       h('span',{class:'sub'},`ID: ${me.friendCode||'—'}`),

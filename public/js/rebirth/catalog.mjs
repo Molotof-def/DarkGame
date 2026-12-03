@@ -1,4 +1,7 @@
+import { FRONTIER, FRONTIER_IDS } from './frontier-meta.mjs';
+
 export const GAMES = Object.freeze({
+  ...Object.fromEntries(Object.entries(FRONTIER).map(([id,[name,genre,description,color]])=>[id,[name,genre,description,color,'games']])),
   void_survivor: ['VOID SURVIVOR', 'Roguelite', 'Выживи в волнах существ и собери билд, способный остановить Смотрителя.', '#ba9bff', 'void_survivor'],
   gravity_lab: ['GRAVITY LAB', 'Физическая головоломка', 'Поворачивай поле, проводи сферу через порталы и открой выход.', '#76e5ff', 'gravity_lab'],
   time_loop: ['TIME LOOP', 'Временная головоломка', 'Запиши свой маршрут. Призрачная копия удержит переключатель в следующей петле.', '#ffc578', 'time_loop'],
@@ -14,4 +17,4 @@ export const GAMES = Object.freeze({
 });
 export const GAME_IDS = Object.freeze(Object.keys(GAMES));
 
-export const SPOTLIGHT = Object.freeze(['void_survivor', 'neon_drift', 'gravity_lab', 'echo_arena', 'glitch_dungeon']);
+export const SPOTLIGHT = Object.freeze(FRONTIER_IDS);

@@ -1,12 +1,13 @@
+import { FRONTIER } from './frontier-meta.mjs';
 import { api, tg } from '../api.js';
-import { h, icon, fmt, haptic } from '../ui.js';
+import { h, icon, fmt, haptic, svg } from '../ui.js';
 import { settings, sfx, dprCap } from '../settings.js';
 import { refreshMe, state } from '../state.js';
 import { GAMES } from './catalog.mjs';
 import { storePending, forgetPending } from './pending.js';
 import { getEngine, levelCount, options } from './engine.mjs';
 
-const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyE:'skill',Space:'fire' };
+const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyE:'skill',KeyQ:'anchor',KeyH:'heat',KeyC:'cool',KeyV:'vent',Enter:'cast',Space:'fire' };
 const RHYTHM = { KeyD:'left',KeyF:'down',KeyJ:'up',KeyK:'right',ArrowLeft:'left',ArrowDown:'down',ArrowUp:'up',ArrowRight:'right' };
 const BITS = {left:1,right:2,up:4,down:8,fire:16};
 const VARIANTS = {
@@ -65,7 +66,7 @@ export async function openGame(id) {
       return null;
     }
     if(!active||paused||ended||event.target.matches('input,select,textarea'))return null;
-    if(event.code==='Space'&&event.target.closest('button'))return null;
+    if((event.code==='Space'||event.code==='Enter')&&event.target.closest('button'))return null;
     return gameKey[event.code]||null;
   }
   function down(event) {
@@ -84,7 +85,10 @@ export async function openGame(id) {
     event.preventDefault();
     if(engine.realtime){
       if(id==='echo_arena'){if(!event.repeat)pulse|=BITS[action];}
-      else held.set(event.code,BITS[action]);
+      else {
+        held.set(event.code,BITS[action]);
+        if(id==='phase_courier'&&!event.repeat)pulse|=BITS[action];
+      }
     }
     else if(!event.repeat)act(action);
   }
@@ -139,8 +143,10 @@ export async function openGame(id) {
       lag-=step;
       let mask=pulse;pulse=0;for(const bit of held.values())mask|=bit;
       const soundBefore=game.hits;
+      const signalBefore=game.signal;
       engine.tick(game,mask);
       addRun(mask);
+      if(game.signal!==signalBefore && game.signal!==undefined)sfx('ok');
       if(id==='echo_arena'){
         const beat=game.beat && game.tick>=72 ? (game.tick-72)/game.beat : -1;
         if(Number.isInteger(beat)&&beat>=0)sfx(beat%4===0?'ok':'tick');
@@ -162,10 +168,11 @@ export async function openGame(id) {
     const layer=new Map();
     for(const cell of v.cells)layer.set(cell[0][1]*v.w+cell[0][0],cell);
     const grid=h('div',{class:'rb-board',style:{'--cols':v.w},'aria-label':'Игровое поле'});
+    const targets=v.targets?new Set(v.targets):null;
     for(let i=0;i<v.w*v.h;i++){
       const [pos,kind,label]=layer.get(i)||[];
       const tileClass=`rb-cell ${kind||'empty-cell'}`;
-      if(v.targeted)grid.append(h('button',{class:tileClass,'aria-label':`Клетка ${i+1}: ${label||'свободно'}`,onclick:()=>act(selected||v.targeted[0],i)}));
+      if(v.targeted&&(!targets||targets.has(i)))grid.append(h('button',{class:tileClass,'aria-label':`Клетка ${i+1}: ${label||'свободно'}`,onclick:()=>act(selected||v.targeted[0],i)}));
       else grid.append(h('span',{class:tileClass,title:label,className:undefined,'aria-label':label},kind==='loot'?'◆':null));
     }
     return grid;
@@ -184,6 +191,17 @@ export async function openGame(id) {
       if(v.briefing)before.push(h('p',{class:'game-briefing'},v.briefing));
       if(v.station)before.push(h('div',{class:'orbital-layout'},v.station.map(([label,mark,count])=>
         h('div',{class:`orbital-module ${count?'active':''}`}, icon(mark),h('strong',{},count||'—'),h('span',{},label)))));
+      if(v.gauges)before.push(h('div',{class:'frontier-gauges'},
+        h('div',{class:'foundry-diagram',style:{'--heat':v.gauges[0][1]}},svg('<path class="pipe" d="M4 13H2V7h5m10 0h5v6h-3M8 5h8l2 3v9l-3 3H9l-3-3V8zM9 22h6M10 3h4"/><path class="core" d="M8 10h8v6l-2 2h-4l-2-2z"/><path d="M10 12v4m4-4v4"/>')),
+        v.gauges.map(([label,value,band])=>
+        h('div',{class:'frontier-gauge'},h('strong',{},label),
+          h('div',{class:'frontier-meter',style:{'--reading':value*100+'%'}},
+            band?h('span',{class:'frontier-band',style:{left:band[0]*100+'%',width:(band[1]-band[0])*100+'%'}}):null,
+            h('i',{}))))));
+      if(v.tracks)before.push(h('div',{class:'frontier-tracks'},v.tracks.map((track,index)=>
+        h('div',{class:'frontier-track',dataset:{route:index,selected:String(track.selected)}},h('strong',{},track.color),
+          h('div',{class:'rail-line'},track.trains.length?null:h('small',{},'Свободно'),...track.trains.map(([eta,wanted])=>h('span',{dataset:{route:wanted},title:'До прибытия: '+eta},eta)))))));
+      if(v.ledger)before.push(h('ol',{class:'frontier-ledger'},v.ledger.map(([label,value])=>h('li',{},h('b',{},label),h('span',{},value)))));
       boards.replaceChildren(...before,...(v.boards|| (v.cells?[v]:[])).map(board),
         ...(v.selectors||[]).map(({action,index,label})=>h('button',{class:'btn ghost',onclick:()=>act(action,index)},label)));
       if(index>=0)boards.querySelectorAll('button')[index]?.focus({preventScroll:true});
@@ -207,10 +225,10 @@ export async function openGame(id) {
       drawn.scale(dpr,dpr);
     }
     for(const [action,label] of Object.entries(engine.actions)){
-      if(v.selectors&&v.targeted?.includes(action))continue;
+      if((v.selectors||v.targets)&&v.targeted?.includes(action))continue;
       const attrs={type:'button',class:'btn ghost',dataset:{action}};
       if(engine.realtime){
-        attrs.onpointerdown=(event)=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);if(id==='echo_arena')pulse|=BITS[action];else held.set(event.pointerId,BITS[action]);};
+        attrs.onpointerdown=(event)=>{event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);if(id==='echo_arena'||id==='phase_courier')pulse|=BITS[action];if(id!=='echo_arena')held.set(event.pointerId,BITS[action]);};
         attrs.onpointerup=(event)=>held.delete(event.pointerId);
         attrs.onlostpointercapture=(event)=>held.delete(event.pointerId);
         attrs.onpointercancel=(event)=>held.delete(event.pointerId);
@@ -279,7 +297,7 @@ export async function openGame(id) {
   async function menu() {
     content.replaceChildren(h('p',{role:'status'},'Загрузка игры…'));
     engine=await getEngine(id);
-    if(engine.realtime)drawFunc=(await import('./draw.mjs')).canvasDraw;
+    if(engine.realtime)drawFunc=FRONTIER[id]?(await import('./frontier-draw.mjs')).drawFlight:(await import('./draw.mjs')).canvasDraw;
     if(closing)return;
     const info=state.me ? api.get(`/games/${id}/progress`).catch(()=>null) : null;
     if(closing)return;
@@ -320,12 +338,18 @@ export async function openGame(id) {
       h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
       h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},description),
         h('p',{class:'game-briefing'},({
+          solar_sail:'Удерживай тягу, чтобы менять скорость. Перед стыковкой зажми тормоз или пробел.',
+          phase_courier:'Стрелки влево и вправо сменяют полосу, пробел меняет фазу, стрелка вверх включает рывок.',
+          prism_vault:'Нажимай на зеркала, чтобы повернуть их. Луч должен пройти через каждый ромб.',
+          foundry_shift:'Отливка готова, когда температура в полосе заказа, а давление не выше 67%.',
+          junction_9:'Выбери цвет пути. Отправка и ожидание двигают время на один такт.',
+          tidal_atlas:'Стрелка течения сдвигает катер после хода. Якорь отменяет снос один раз.',
           echo_arena:'Нажимай дорожку, когда нота пересекает линию. Две ноты рядом нужно нажать одновременно.',
           glitch_dungeon:'Зачисти три яруса. Разведчик бьёт на расстоянии, страж ставит щит, инженер поражает несколько врагов. Способность восстанавливается на новом ярусе.',
           gravity_lab:'Смахни по полю или нажми стрелку. Сфера скользит до упора. Совмести её с кольцом выхода.',
           neon_drift:'Удерживай газ. В повороте зажми направление и дрифт. За ограждением машина теряет скорость.',
           void_survivor:'Корабль стреляет сам. Кнопка импульса отталкивает рой. Собери три кристалла, чтобы усилить корабль при активации.'
-        })[id]||description),h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'),
+        })[id]||description),!FRONTIER[id]?h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'):null,
         h('div',{class:'rb-options'},
           h('label',{},'Сложность',choices),h('label',{},'Уровень',levels),
           variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,

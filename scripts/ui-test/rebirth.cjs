@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['VOID SURVIVOR','NEON DRIFT','GRAVITY LAB','ECHO ARENA','GLITCH DUNGEON'];
+const names=['SOLAR SAIL','PHASE COURIER','PRISM VAULT','FOUNDRY SHIFT','JUNCTION 9','TIDAL ATLAS'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -28,8 +28,8 @@ async function main(){
       await page.screenshot({path:path.join(shots,`hub-${width}.png`),animations:'disabled'});
       await page.getByRole('button',{name:'Игры',exact:true}).click();
       await page.getByRole('heading',{name:'Игры',exact:true}).waitFor();
-      await page.locator('.game-tile').nth(4).waitFor();
-      assert.equal(await page.locator('.game-tile').count(),5);
+      await page.locator('.game-tile').nth(5).waitFor();
+      assert.equal(await page.locator('.game-tile').count(),6);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Каталог ${width}px`);
       await page.screenshot({path:path.join(shots,`catalog-${width}.png`),animations:'disabled'});
     }
@@ -45,17 +45,22 @@ async function main(){
       await page.getByRole('button',{name:'Закрыть игру',exact:true}).click();
       await page.getByRole('dialog',{name}).waitFor({state:'detached'});
     }
-    await page.getByRole('heading',{name:'GRAVITY LAB',exact:true}).click();
+    await page.getByRole('heading',{name:'PRISM VAULT',exact:true}).click();
     const startResponse=page.waitForResponse((response)=>response.url().endsWith('/api/games/start'));
-    await page.getByRole('dialog',{name:'GRAVITY LAB'}).getByRole('button',{name:'Начать',exact:true}).click();
+    await page.getByRole('dialog',{name:'PRISM VAULT'}).getByRole('button',{name:'Начать',exact:true}).click();
     const started=await (await startResponse).json();
-    const gravity=await import('../../public/js/rebirth/gravity.mjs');
-    const route=gravity.puzzlePath(gravity.create(started.config));
-    const captions={up:'↑ Вверх',down:'↓ Вниз',left:'← Влево',right:'→ Вправо'};
+    const {prism_vault:prism}=await import('../../public/js/rebirth/frontier-puzzles.mjs');
+    const puzzle=prism.create(started.config);
     await page.waitForTimeout(1450);
-    for(const action of route)await page.getByRole('button',{name:captions[action],exact:true}).click();
+    for(const [index,value] of Object.entries(puzzle.solution)){
+      if(puzzle.result)break;
+      if(puzzle.mirrors[index]!==value){
+        await page.getByRole('button',{name:`Клетка ${Number(index)+1}: Зеркало`,exact:true}).click();
+        prism.act(puzzle,'rotate',Number(index));
+      }
+    }
     await page.getByRole('heading',{name:'Цель достигнута'}).waitFor();
-    await page.screenshot({path:path.join(shots,'gravity-result.png'),animations:'disabled'});
+    await page.screenshot({path:path.join(shots,'prism-result.png'),animations:'disabled'});
     await page.getByRole('button',{name:'К играм',exact:true}).click();
     await page.getByRole('button',{name:'Сезон',exact:true}).click();
     await page.getByRole('heading',{name:'Сезонный пропуск'}).waitFor();
@@ -80,16 +85,16 @@ async function main(){
       await touch.route('https://telegram.org/**',(route)=>route.abort());
       await touch.goto(base+'/?dev=18',{waitUntil:'domcontentloaded'});
       await touch.getByRole('button',{name:'Игры',exact:true}).tap();
-      await touch.getByRole('heading',{name:'NEON DRIFT',exact:true}).tap();
-      await touch.getByRole('dialog',{name:'NEON DRIFT'}).getByRole('button',{name:'Начать',exact:true}).tap();
-      const accelerator=touch.locator('[data-action=up]');
+      await touch.getByRole('heading',{name:'SOLAR SAIL',exact:true}).tap();
+      await touch.getByRole('dialog',{name:'SOLAR SAIL'}).getByRole('button',{name:'Начать',exact:true}).tap();
+      const accelerator=touch.locator('[data-action=right]');
       await accelerator.waitFor();
       const box=await accelerator.boundingBox();
       const cdp=await phone.newCDPSession(touch);
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});
-      await touch.waitForFunction(()=>[...document.querySelectorAll('.rb-metrics dd')].some((el)=>/[1-9]\d* км/.test(el.textContent)));
+      await touch.waitForFunction(()=>[...document.querySelectorAll('.rb-metrics dd')].some((el)=>el.previousElementSibling?.textContent==='Скорость' && Number(el.textContent)>0.5));
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-      await touch.screenshot({path:path.join(shots,'touch-neon-drift.png'),animations:'disabled'});
+      await touch.screenshot({path:path.join(shots,'touch-solar-sail.png'),animations:'disabled'});
       await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
     } finally { await phone.close(); }
     const token=process.env.TEST_BOT_TOKEN;
@@ -121,13 +126,6 @@ async function main(){
         await guest.getByRole('heading',{name,exact:true}).click();
         await guest.getByRole('button',{name:'Начать тренировку'}).click();
         await guest.locator('.rb-game-status').waitFor();
-        if(name==='GRAVITY LAB'){
-          const gravity=await import('../../public/js/rebirth/gravity.mjs');
-          for(const direction of gravity.puzzlePath(gravity.create({level:1,difficulty:2}))){
-            await guest.locator('[data-action='+direction+']').click();
-          }
-          await guest.getByText('Тренировка · без начисления наград').waitFor();
-        }
         await guest.getByRole('button',{name:'Закрыть игру'}).click();
       }
       assert.deepEqual(writes,[]);
@@ -163,7 +161,7 @@ async function main(){
       } finally {await late.close();}
     }
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 5 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 6 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});
