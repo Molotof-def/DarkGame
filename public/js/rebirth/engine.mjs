@@ -1,8 +1,12 @@
+import { TOUCH_GAMES } from './touch-meta.mjs';
 import { FRONTIER } from './frontier-meta.mjs';
 import { GAMES } from './catalog.mjs';
 
 const flight = new Set(['solar_sail','phase_courier']);
+const touchArcades=new Set(['canyon_rush','pulse_stage','crystal_sort']);
+const expansion=new Set(['dive_veil','hex_bloom']);
 const games = {
+  ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,entry])=>[id,[expansion.has(id)?'./touch-expansion.mjs':touchArcades.has(id)?'./touch-arcades.mjs':'./touch-puzzles.mjs',id,entry[4]]])),
   ...Object.fromEntries(Object.entries(FRONTIER).map(([id,entry])=>[id,[flight.has(id)?'./frontier-flight.mjs':'./frontier-puzzles.mjs',id,entry[4]]])),
   void_survivor: ['./arcades.mjs','void_survivor',5],
   gravity_lab: ['./gravity.mjs',null,50],

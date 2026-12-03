@@ -200,3 +200,25 @@
 .rail-line small { background:var(--surf); color:var(--muted); padding-right:8px; }
 .rb-game[data-game=phase_courier] .rb-controls { width:min(100%,520px); margin:auto; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
 .rb-game[data-game=phase_courier] [data-action=fire] { grid-column:1/-1; }
+
+.touch-field { position:relative; isolation:isolate; justify-self:center; width:min(100%,360px,calc((100dvh - 218px) * .857)); min-width:min(100%,246px); }
+.touch-field .rb-canvas { display:block; width:100%; max-height:none; height:auto; aspect-ratio:6/7; touch-action:none; }
+.touch-coach { position:absolute; z-index:1; top:12px; left:12px; right:12px; margin:0; pointer-events:none; padding:10px 12px; font-size:.8rem; line-height:1.45; color:#f7f5ee; background:#14191dec; border:1px solid #495153; border-radius:8px; }
+.rb-game:has(.touch-field) .rb-metrics { width:min(100%,430px); justify-self:center; }
+.rb-game:has(.touch-field) .rb-game-status { text-align:center; }
+.rb-game:has(.touch-field) .rb-game-content>.btn { justify-self:center; }
+#app .brand b { font-family:Unbounded,Manrope,sans-serif; font-size:.86rem; letter-spacing:.045em; }
+#app .feature-switcher { grid-template-columns:repeat(2,minmax(0,1fr)); align-content:center; }
+#app .landing .flight-deck { grid-template-columns:minmax(0,1fr) clamp(225px,28%,310px); }
+#app .feature-switcher button { min-width:0; grid-template-columns:42px minmax(0,1fr); min-height:58px; }
+#app .feature-switcher small { display:none; }
+.touch-field { border:1px solid #6f85804a; border-radius:12px; box-shadow:0 12px 30px #03080959; }
+.rb-game:has(.touch-field) .rb-metrics { gap:3px; }
+.rb-game:has(.touch-field) .rb-metrics div { border-radius:5px; background:#1b2228; }
+.rb-game:has(.touch-field) .rb-metrics dd { color:var(--game-accent); }
+@media(max-width:690px) {
+  #app .landing .flight-deck { grid-template-columns:minmax(0,1fr); }
+  #app .feature-switcher { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  #app .feature-switcher button { grid-template-columns:minmax(0,1fr); text-align:center; }
+  #app .feature-switcher .cover { height:32px; width:100%; aspect-ratio:auto; object-fit:cover; }
+}

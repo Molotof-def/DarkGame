@@ -1,3 +1,4 @@
+import { TOUCH_GAMES } from './touch-meta.mjs';
 import { FRONTIER } from './frontier-meta.mjs';
 import { api, tg } from '../api.js';
 import { h, icon, fmt, haptic, svg } from '../ui.js';
@@ -27,7 +28,7 @@ export async function openGame(id) {
   const previous = document.activeElement;
   const screen = h('div',{class:'rb-game',role:'dialog','aria-modal':'true','aria-label':name,tabindex:-1,style:{'--game-accent':color},dataset:{game:id}});
   const content = h('div',{class:'rb-game-content'});
-  const closeButton = h('button',{class:'icon-btn','aria-label':'Закрыть игру',onclick:close},icon('close'));
+  const closeButton = h('button',{class:'icon-btn','aria-label':'Закрыть игру',onclick:close,onpointerup:event=>{if(gestureGame&&event.pointerType==='touch')close();}},icon('close'));
   const pauseButton = h('button',{class:'icon-btn hidden','aria-label':'Пауза',onclick:pause},icon('pause'));
   screen.append(h('header',{class:'rb-game-header'},h('div',{class:'row'},closeButton,h('strong',{},name)),pauseButton),content);
   document.querySelector('#gameRoot').append(screen);
@@ -39,7 +40,15 @@ export async function openGame(id) {
   let engine;
   let held = new Map(), pulse = 0, queue=Promise.resolve(), overlay=null, mode='campaign', ghost=null, ghostRun=0, ghostTicks=0;
   let canvas, drawn, notice, metrics, boards, tools, selected=null;
-  let drawFunc;
+  let drawFunc, bindTouch, touch, teaching, shot=false;
+  const gestureGame=TOUCH_GAMES[id];
+  let flightStarted=!gestureGame;
+  const paintTouch=()=>{ if(canvas&&drawn&&game) drawFunc(drawn,id,engine.view(game),color,touch?.view()); };
+  function revealField(){
+    teaching?.remove();
+    if(flightStarted||!engine.realtime)return;
+    flightStarted=true;last=0;frame=requestAnimationFrame(loop);
+  }
   const gameKey = id==='echo_arena'?RHYTHM:KEY;
   const cleanup = () => {
     cancelAnimationFrame(frame);
@@ -81,6 +90,9 @@ export async function openGame(id) {
       return;
     }
     const action=keyboardAction(event);
+    if(active&&!ended&&!paused&&engine.gesture==='swipe'&&['left','right','up','down'].includes(action)){
+      event.preventDefault();revealField();act('move',['left','right','up','down'].indexOf(action));return;
+    }
     if(!action||!Object.hasOwn(engine.actions,action))return;
     event.preventDefault();
     if(engine.realtime){
@@ -102,8 +114,8 @@ export async function openGame(id) {
   try { tg?.BackButton?.onClick(close); tg?.BackButton?.show(); tg?.disableVerticalSwipes?.(); } catch (_) { /* Версия клиента. */ }
 
   function pause() {
-    if(paused||ended||!active)return;
-    paused=true;pulse=0;held.clear();cancelAnimationFrame(frame);
+    if(paused||ended||!active||shot)return;
+    paused=true;pulse=0;held.clear();touch?.reset();cancelAnimationFrame(frame);
     if(session)queue=queue.catch(()=>{}).then(()=>api.post(`/games/${session}/action`,{type:'pause'}));
     queue.catch(()=>{});
     overlay=h('div',{class:'rb-pause'},h('section',{class:'panel'},
@@ -120,14 +132,33 @@ export async function openGame(id) {
     busy=false;
     if(closing)return;
     paused=false;overlay.remove();overlay=null;last=0;lag=0;screen.focus();
-    if(engine.realtime)frame=requestAnimationFrame(loop);
+    if(engine.realtime&&flightStarted)frame=requestAnimationFrame(loop);
   }
   function act(action,index) {
-    if(!active||paused||ended)return;
+    if(!active||paused||ended||shot)return;
     if(engine.act(game,action,index)){
       if(session)log.push(index===undefined?[action]:[action,index]);
       sfx('tap');render();
+      if(engine.gesture==='launch'&&settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        shot=true;
+        const start=performance.now();
+        const view=engine.view(game);
+        function animate(now){
+          if(closing)return;
+          const i=Math.floor((now-start)/7);
+          if(i<game.path.length){
+            drawFunc(drawn,id,view,color,{ball:game.path[i]});frame=requestAnimationFrame(animate);
+          } else {
+            shot=false;paintTouch();
+            if(game.result)finish();
+          }
+        }
+        frame=requestAnimationFrame(animate);
+        return true;
+      }
+      if(gestureGame)paintTouch();
       if(game.result)finish();
+      return true;
     }
   }
   function addRun(mask) {
@@ -141,12 +172,13 @@ export async function openGame(id) {
     const step=1000/30;
     while(lag>=step&&!game.result){
       lag-=step;
-      let mask=pulse;pulse=0;for(const bit of held.values())mask|=bit;
+      let mask=touch?touch.read():pulse;pulse=0;for(const bit of held.values())mask|=bit;
       const soundBefore=game.hits;
       const signalBefore=game.signal;
       engine.tick(game,mask);
       addRun(mask);
-      if(game.signal!==signalBefore && game.signal!==undefined)sfx('ok');
+      if(game.signal!==signalBefore && game.signal!==undefined){sfx('ok');if(gestureGame)haptic('light');}
+      if(id==='pulse_stage'&&game.tick>=75&&(game.tick-75)%game.beat===0)sfx((game.tick-75)%(game.beat*4)===0?'ok':'tick');
       if(id==='echo_arena'){
         const beat=game.beat && game.tick>=72 ? (game.tick-72)/game.beat : -1;
         if(Number.isInteger(beat)&&beat>=0)sfx(beat%4===0?'ok':'tick');
@@ -160,7 +192,7 @@ export async function openGame(id) {
     }
     const v=engine.view(game);
     if(ghost)v.state.ghost=ghost.state;
-    drawFunc(drawn,id,v,color);
+    drawFunc(drawn,id,v,color,touch?.view());
     if(game.tick%5<2)render(v);
     if(game.result)finish();else frame=requestAnimationFrame(loop);
   }
@@ -224,6 +256,14 @@ export async function openGame(id) {
       drawn=canvas.getContext('2d');
       drawn.scale(dpr,dpr);
     }
+    if(gestureGame){
+      touch=bindTouch(canvas,engine,game,act,revealField,paintTouch,()=>active&&!paused&&!ended&&!closing&&!shot);
+      teaching=h('p',{class:'touch-coach'},gestureGame[5]);
+      const field=h('div',{class:'touch-field'},canvas,teaching);
+      const undo=engine.gesture==='swipe'?h('button',{class:'btn ghost',onclick:()=>act('undo')},'Отменить ход'):null;
+      content.replaceChildren(notice,metrics,field,...(undo?[undo]:[]));
+      render(v);paintTouch();screen.focus();return;
+    }
     for(const [action,label] of Object.entries(engine.actions)){
       if((v.selectors||v.targets)&&v.targeted?.includes(action))continue;
       const attrs={type:'button',class:'btn ghost',dataset:{action}};
@@ -250,7 +290,7 @@ export async function openGame(id) {
     }
     content.replaceChildren(notice,metrics,canvas||boards,tools);
     render(v);
-    if(v.canvas){drawFunc(drawn,id,v,color);frame=requestAnimationFrame(loop);}
+    if(v.canvas){drawFunc(drawn,id,v,color,touch?.view());frame=requestAnimationFrame(loop);}
     if(!v.canvas)notice.setAttribute('aria-live','polite');else notice.setAttribute('aria-live','off');
     closeButton.blur();screen.tabIndex=-1;screen.focus();
   }
@@ -297,7 +337,10 @@ export async function openGame(id) {
   async function menu() {
     content.replaceChildren(h('p',{role:'status'},'Загрузка игры…'));
     engine=await getEngine(id);
-    if(engine.realtime)drawFunc=FRONTIER[id]?(await import('./frontier-draw.mjs')).drawFlight:(await import('./draw.mjs')).canvasDraw;
+    if(gestureGame){
+      ({drawTouch:drawFunc}=await import('./touch-draw.mjs'));
+      ({bindTouch}=await import('./touch-input.mjs'));
+    } else if(engine.realtime)drawFunc=FRONTIER[id]?(await import('./frontier-draw.mjs')).drawFlight:(await import('./draw.mjs')).canvasDraw;
     if(closing)return;
     const info=state.me ? api.get(`/games/${id}/progress`).catch(()=>null) : null;
     if(closing)return;
@@ -337,7 +380,7 @@ export async function openGame(id) {
     content.replaceChildren(h('section',{class:'panel rb-menu'},
       h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
       h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},description),
-        h('p',{class:'game-briefing'},({
+        h('p',{class:'game-briefing'},gestureGame?.[5]||({
           solar_sail:'Удерживай тягу, чтобы менять скорость. Перед стыковкой зажми тормоз или пробел.',
           phase_courier:'Стрелки влево и вправо сменяют полосу, пробел меняет фазу, стрелка вверх включает рывок.',
           prism_vault:'Нажимай на зеркала, чтобы повернуть их. Луч должен пройти через каждый ромб.',
@@ -349,7 +392,7 @@ export async function openGame(id) {
           gravity_lab:'Смахни по полю или нажми стрелку. Сфера скользит до упора. Совмести её с кольцом выхода.',
           neon_drift:'Удерживай газ. В повороте зажми направление и дрифт. За ограждением машина теряет скорость.',
           void_survivor:'Корабль стреляет сам. Кнопка импульса отталкивает рой. Собери три кристалла, чтобы усилить корабль при активации.'
-        })[id]||description),!FRONTIER[id]?h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'):null,
+        })[id]||description),!FRONTIER[id]&&!gestureGame?h('p',{class:'sub'},engine.realtime?(id==='echo_arena'?'Клавиши D F J K или четыре кнопки.':'Стрелки, WASD или экранные кнопки. Пробел — действие.'):'Используй экранные кнопки. Направления также доступны на клавиатуре.'):null,
         h('div',{class:'rb-options'},
           h('label',{},'Сложность',choices),h('label',{},'Уровень',levels),
           variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,

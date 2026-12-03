@@ -14,8 +14,8 @@ const play = async (id) => {
   openGame(id);
 };
 
-function cover(id, eager = false) {
-  return h('img', { class: 'cover', src: `/media/${id}.webp`, alt: '', loading: eager ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
+function cover(id, eager = false, thumbnail = false) {
+  return h('img', { class: 'cover', src: `/media/${id}.webp`, alt: '', loading: eager || thumbnail ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
 }
 
 function gameTile(id, stats, fav, onChange) {
@@ -62,7 +62,7 @@ export async function hub(root) {
     for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
   }
   for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
-    cover(id),h('span',{class:'switcher-label'},h('strong',{},GAMES[id][0]),h('small',{},GAMES[id][1]))));
+    cover(id,false,true),h('span',{class:'switcher-label'},h('strong',{},GAMES[id][0]),h('small',{},GAMES[id][1]))));
   feature(SPOTLIGHT[0]);
   root.classList.add('landing');
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');

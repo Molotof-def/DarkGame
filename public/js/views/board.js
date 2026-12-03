@@ -51,7 +51,7 @@ export async function board(root) {
   function share() {
     const tg = window.Telegram && window.Telegram.WebApp;
     const link = state.me.inviteLink;
-    const text = `Играй в DARKGAMES! Мой код друга: ${state.me.friendCode}`;
+    const text = `Играй в DARK GAME! Мой код друга: ${state.me.friendCode}`;
     if (tg && tg.openTelegramLink && link) tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text));
     else if (navigator.clipboard) navigator.clipboard.writeText(link ? `${text}\n${link}` : text).then(() => toast('Скопировано', 'ok'));
     else toast(text);

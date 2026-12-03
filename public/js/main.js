@@ -29,7 +29,7 @@ window.addEventListener('dg:telegram-ready',configureTelegram);
 const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,
   admin: async(root) => {
     if(!state.me.isAdmin){root.textContent='Доступ закрыт';return;}
-    root.append(h('h1',{class:'page-title'},'Управление DARKGAMES'));
+    root.append(h('h1',{class:'page-title'},'Управление DARK GAME'));
     const overview=h('div'),tools=h('div');root.append(overview,tools);
     await Promise.all([admin(overview),platformAdmin(tools)]);
   }, social, cooperative, account:platformAccount, news:newsView, collection, promo, mail };
