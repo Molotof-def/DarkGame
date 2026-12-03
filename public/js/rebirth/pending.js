@@ -14,11 +14,16 @@ export function forgetPending(session) {
   } catch (_) { /* Не участвует в серверном начислении. */ }
 }
 
+export function pendingResult(player) {
+  try {
+    const payload=JSON.parse(sessionStorage.getItem(STORAGE)||'null');
+    return payload?.player===player?payload:null;
+  } catch (_) { return null; }
+}
+
 export async function replayPending(player) {
-  let payload;
-  try { payload=JSON.parse(sessionStorage.getItem(STORAGE)||'null'); }
-  catch (_) { return null; }
-  if(!payload||payload.player!==player)return null;
+  const payload=pendingResult(player);
+  if(!payload)return null;
   try {
     const result=await api.post(`/games/${payload.session}/action`,{type:'submit',log:payload.log});
     forgetPending(payload.session);

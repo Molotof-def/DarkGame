@@ -1,12 +1,17 @@
 import { settings } from '../settings.js';
 import { bloomPick } from './touch-art.mjs';
 import {patchCell} from './touch-draw.mjs';
+import {packMagnet} from './magnet-rift.mjs';
 import {limit} from './tools.mjs';
 
 export function bindTouch(canvas,engine,state,act,ready,redraw,live){
   const fingers=new Map();
   const buffered=[];
-  let laneTap=0,pull=null,swipe=null,lastCell=-1;
+  let aimPoint=null,laneTap=0,pull=null,swipe=null,lastCell=-1,bloomPreview=null;
+  function cancelDrop(){
+    buffered.length=0;
+    if(state().held)buffered.push(encode([180,315]),0);
+  }
   const point=e=>{
     const r=canvas.getBoundingClientRect();
     return [limit((e.clientX-r.left)*360/r.width,0,360),limit((e.clientY-r.top)*420/r.height,0,420)];
@@ -20,19 +25,22 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
     const p=point(e),kind=engine.gesture;
     if(kind==='launch'&&Math.hypot(p[0]-180,p[1]-350)>48)return;
     canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,p);ready();
-    if(kind==='bloom'){const color=bloomPick(state(),...p);if(color!==null)act('grow',color);}
+    if(kind==='bloom')bloomPreview=bloomPick(state(),...p);
     if(kind==='lanes')laneTap|=1<<slot(p[0]);
     if(kind==='wire'){lastCell=cell(p);act('wire',lastCell);}
     if(kind==='swipe')swipe=p;
     if(kind==='launch')pull=aim(p);
     if(kind==='sort')buffered.push(encode(p));
+    if(kind==='magnet')aimPoint=p;
     if(!engine.realtime)redraw();
   };
   canvas.onpointermove=e=>{
     if(!live()||!fingers.has(e.pointerId))return;
     const previous=fingers.get(e.pointerId), p=point(e), kind=engine.gesture;
     if(kind!=='lanes')fingers.set(e.pointerId,p);
+    if(kind==='magnet')aimPoint=p;
     if(kind==='launch')pull=aim(p);
+    if(kind==='bloom')bloomPreview=bloomPick(state(),...p);
     if(kind==='wire'){
       const steps=Math.max(1,Math.ceil(Math.hypot(p[0]-previous[0],p[1]-previous[1])/12));
       for(let i=1;i<=steps;i++){
@@ -46,7 +54,13 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
     if(!fingers.has(e.pointerId))return;
     const p=point(e),kind=engine.gesture;fingers.delete(e.pointerId);
     if(!live())return;
-    if(kind==='sort')buffered.push(encode(p),0);
+    if(kind==='bloom'){const color=bloomPick(state(),...p);bloomPreview=null;if(color!==null)act('grow',color);}
+    if(kind==='sort'){
+      const box=canvas.getBoundingClientRect();
+      if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)cancelDrop();
+      else buffered.push(encode(p),0);
+    }
+    if(kind==='magnet')aimPoint=p;
     if(kind==='launch'){
       const [x,y]=aim(p);pull=null;act('launch',(y+16)*33+x+16);
     }
@@ -58,7 +72,7 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
     if(!engine.realtime)redraw();
   };
   const cancel=e=>{
-    if(fingers.delete(e.pointerId)){pull=null;swipe=null;if(!engine.realtime)redraw();}
+    if(fingers.delete(e.pointerId)){pull=null;swipe=null;bloomPreview=null;if(engine.gesture==='sort')cancelDrop();if(!engine.realtime)redraw();}
   };
   canvas.onpointercancel=cancel;canvas.onlostpointercapture=cancel;
   return {
@@ -66,10 +80,11 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
       const p=fingers.values().next().value;
       if(engine.gesture==='steer')return p?1+Math.round(p[0]):0;
       if(engine.gesture==='sort')return buffered.length?buffered.shift():p?encode(p):0;
+      if(engine.gesture==='magnet'){const target=p||aimPoint;aimPoint=null;return target?packMagnet(...target):0;}
       const mask=[...fingers.values()].reduce((value,[x])=>value|1<<slot(x),laneTap);
       laneTap=0;return mask;
     },
-    view:()=>({pull:settings.hints?pull:null,pointer:settings.touchGuide?fingers.values().next().value:null,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.classList.contains('calm')}),
-    reset(){fingers.clear();pull=null;swipe=null;laneTap=0;buffered.length=0;}
+    view:()=>({bloomPreview:settings.hints?bloomPreview:null,pull:settings.hints?pull:null,pointer:settings.touchGuide?fingers.values().next().value:null,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.classList.contains('calm')}),
+    reset(){fingers.clear();aimPoint=null;pull=null;swipe=null;bloomPreview=null;laneTap=0;cancelDrop();}
   };
 }

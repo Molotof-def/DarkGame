@@ -14,12 +14,12 @@ export function trajectory(origin,vx,vy,count=88){
 }
 export const orbit_flick={
   gesture:'launch',actions:{launch:'Бросок'},
-  create({seed,level,difficulty}){
+  create({seed,level,difficulty,revision}){
     const r=random(seed),origin=[180,350];
     const vx=(r()<.5?-1:1)*(3+Math.floor(r(4))),vy=-10-Math.floor(r(5));
     const hints=trajectory(origin,vx,vy);
     const indices=level<3?[12,28,44]:[13,32,55,72];
-    return {level,origin,vx,vy,rings:indices.map(i=>hints[i]),path:[],moves:0,limit:6-difficulty+Number(level<3),radius:21-difficulty*2};
+    return {level,ordered:revision>=5,origin,vx,vy,rings:indices.map(i=>hints[i]),path:[],moves:0,limit:6-difficulty+Number(level<3),radius:21-difficulty*2};
   },
   act(s,a,input){
     if(a!=='launch'||!Number.isInteger(input)||input<0||input>=1089)return false;
@@ -27,19 +27,25 @@ export const orbit_flick={
     if(Math.hypot(dx,dy)<4)return false;
     s.moves++;s.path=trajectory(s.origin,dx,dy);
     const before=s.rings.length;
-    s.rings=s.rings.filter(([x,y])=>!s.path.some(([px,py])=>Math.hypot(px-x,py-y)<s.radius));
+    if(s.ordered){
+      for(const [x,y] of s.path){
+        if(!s.rings.length)break;
+        const [rx,ry]=s.rings[0];
+        if(Math.hypot(rx-x,ry-y)<s.radius)s.rings.shift();
+      }
+    }else s.rings=s.rings.filter(([x,y])=>!s.path.some(([px,py])=>Math.hypot(px-x,py-y)<s.radius));
     const won=!s.rings.length;
-    if(won||s.moves===s.limit)result(s,won,(won?950:160)+Math.max(0,s.limit-s.moves)*82);
+    if(won||s.moves===s.limit)result(s,won,(won?950:160)+Math.max(0,s.limit-s.moves)*82+(s.ordered&&won&&s.moves===1?260:0));
     s.hit=before-s.rings.length;
     return true;
   },
-  view(s){return scene(s,s.moves?'Собери оставшиеся кольца':'Потяни шар назад и отпусти',[
+  view(s){return scene(s,s.ordered?'Собирай кольца по порядку':s.moves?'Собери оставшиеся кольца':'Потяни шар назад и отпусти',[
     ['Броски',s.limit-s.moves],['Кольца',s.rings.length],['Последний бросок',s.hit??'—']]);}
 };
 
 export const patch_bay={
   gesture:'wire',actions:{wire:'Проложить кабель'},
-  create({seed,level,difficulty}){
+  create({seed,level,difficulty,revision}){
     const r=random(seed),cols=level>4?7:6,rows=7,colorCount=level>3?5:4;
     const flipped=r()<.5;
     const col=i=>flipped?cols-1-i:i;
@@ -55,7 +61,7 @@ export const patch_bay={
     const endpoints=solution.map(path=>[path[0],path.at(-1)]);
     const reserved=new Set(solution.flat());
     const walls=range(cols*rows).filter(i=>!reserved.has(i)&&r()<.16+difficulty*.1);
-    return {level,cols,rows,solution,endpoints,walls,paths:endpoints.map(()=>[]),active:null,moves:0,limit:140-difficulty*22};
+    return {level,cols,rows,solution,endpoints,walls,relays:revision>=5?solution.map(path=>path[Math.floor(path.length/2)]):null,paths:endpoints.map(()=>[]),active:null,moves:0,limit:140-difficulty*22};
   },
   act(s,a,i){
     if(a!=='wire'||!Number.isInteger(i)||i<0||i>=s.cols*s.rows||s.walls.includes(i))return false;
@@ -71,6 +77,7 @@ export const patch_bay={
       if(path.at(-2)===i)path.pop();
       else {
         if(s.paths.some(p=>p.includes(i))||s.endpoints.some((e,k)=>k!==s.active&&e.includes(i)))return false;
+        if(s.relays&&i===s.endpoints[s.active][1]&&!path.includes(s.relays[s.active]))return false;
         path.push(i);
         if(i===s.endpoints[s.active][1])s.active=null;
       }
@@ -80,7 +87,7 @@ export const patch_bay={
     if(count===s.endpoints.length||s.moves>=s.limit)result(s,count===s.endpoints.length,count*170+(count===s.endpoints.length?480:0));
     return true;
   },
-  view(s){return scene(s,'Соедини пары одного цвета',[
+  view(s){return scene(s,s.relays?'Проведи кабель через реле своего цвета':'Соедини пары одного цвета',[
     ['Готово',s.paths.filter((p,i)=>p.at(-1)===s.endpoints[i][1]).length+'/'+s.endpoints.length],['Касания',s.moves+'/'+s.limit]]);}
 };
 
@@ -97,7 +104,7 @@ function reachable(player,walls,boxes){
 }
 export const crate_shift={
   gesture:'swipe',actions:{move:'Шаг',undo:'Отменить ход'},
-  create({seed,level,difficulty}){
+  create({seed,level,difficulty,revision}){
     const r=random(seed),goals=[17,31,...(level>3?[19]:[]),...(level>7?[33]:[])];
     const walls=range(49).filter(i=>i<7||i>=42||i%7===0||i%7===6||[24,...(level>6?[15]:[])].includes(i));
     let player=36, boxes=[...goals], solution=[];
@@ -114,7 +121,7 @@ export const crate_shift={
       boxes[pick.i]=pick.side;player=pick.after;
       solution=[pick.d^1,...pick.path.reverse().map(d=>d^1),...solution];
     }
-    return {level,player,boxes,goals,walls,solution,undo:[],moves:0,limit:Math.min(190,solution.length+50-difficulty*9)};
+    return {level,player,boxes,goals,walls,solution,paired:revision>=5,undo:[],moves:0,limit:Math.min(190,solution.length+50-difficulty*9)};
   },
   act(s,a,d){
     if(a==='undo'){
@@ -131,10 +138,12 @@ export const crate_shift={
       s.player=next;
     }
     s.moves++;
-    const count=s.boxes.filter(i=>s.goals.includes(i)).length;
-    if(count===s.goals.length||s.moves>=s.limit)result(s,count===s.goals.length,count*185+(count===s.goals.length?540:0));
+    const count=loadedCrates(s);
+    if(count===s.goals.length||s.moves>=s.limit)result(s,count===s.goals.length,count*185+(count===s.goals.length?540+(s.paired?Math.max(0,s.limit-s.moves)*12:0):0));
     return true;
   },
-  view(s){return scene(s,'Сдвинь все ящики на светлые площадки',[
-    ['Цель',s.boxes.filter(i=>s.goals.includes(i)).length+'/'+s.goals.length],['Ходы',s.moves+'/'+s.limit]]);}
+  view(s){return scene(s,s.paired?'Совмести метки контейнеров и платформ':'Сдвинь все ящики на светлые площадки',[
+    ['Цель',loadedCrates(s)+'/'+s.goals.length],['Ходы',s.moves+'/'+s.limit]]);}
 };
+
+function loadedCrates(s){return s.boxes.filter((cell,index)=>s.paired?cell===s.goals[index]:s.goals.includes(cell)).length;}

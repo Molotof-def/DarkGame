@@ -62,27 +62,29 @@ export const pulse_stage={
 
 export const crystal_sort={
   realtime:true,maxTicks:1700,allowedMask:4096,actions:{},gesture:'sort',
-  create({seed,level,difficulty,survivalWave=0}){
+  create({seed,level,difficulty,survivalWave=0,revision}){
     const r=random(seed),count=16+level;
     return {level,survivalWave,tick:0,speed:.9+level*.045+difficulty*.1,items:range(count).map(i=>({i,color:Math.floor(r(level<3?3:4)),at:35+i*(Math.max(28,59-difficulty*5-survivalWave*2)),x:46+Math.floor(r(4))*89})),
-      held:null,prev:false,pointer:null,saved:0,missed:0,signal:0,quota:Math.ceil(count*(.69+difficulty*.045)),colors:level<3?3:4};
+      drift:revision>=5,combo:0,best:0,bonus:0,held:null,prev:false,pointer:null,saved:0,missed:0,signal:0,quota:Math.ceil(count*(.69+difficulty*.045)),colors:level<3?3:4};
   },
   tick(s,input){
     s.tick++;
     const down=input>0, point=down?[(input-1)%64*W/63,Math.floor((input-1)/64)*H/63]:s.pointer;
     if(down&&!s.prev){
-      s.held=s.items.find(o=>!o.done&&Math.hypot(o.x-point[0],itemY(s,o)-point[1])<26&&itemY(s,o)>15&&itemY(s,o)<325);
+      s.held=s.items.find(o=>!o.done&&Math.hypot(itemX(s,o)-point[0],itemY(s,o)-point[1])<26&&itemY(s,o)>15&&itemY(s,o)<325);
     }
     if(!down&&s.prev&&s.held){
       const o=s.held,bin=Math.min(s.colors-1,Math.floor(point[0]/W*s.colors));
-      if(point[1]>=342){o.done=true;s.signal++;if(bin===o.color)s.saved++;else s.missed++;}
+      if(point[1]>=342){o.done=true;s.signal++;if(bin===o.color){s.saved++;s.combo++;s.best=Math.max(s.best,s.combo);s.bonus+=Math.min(10,s.combo)*11;}else {s.missed++;s.combo=0;}}
       s.held=null;
     }
     s.pointer=point;s.prev=down;
-    for(const o of s.items)if(!o.done&&o!==s.held&&itemY(s,o)>326){o.done=true;s.missed++;}
-    if(s.items.every(o=>o.done)||s.tick===this.maxTicks||(s.survivalWave&&s.missed>s.items.length-s.quota))result(s,s.saved>=s.quota,s.saved*110-s.missed*30);
+    for(const o of s.items)if(!o.done&&o!==s.held&&itemY(s,o)>326){o.done=true;s.missed++;s.combo=0;}
+    if(s.items.every(o=>o.done)||s.tick===this.maxTicks||(s.survivalWave&&s.missed>s.items.length-s.quota))result(s,s.saved>=s.quota,s.saved*110-s.missed*30+(s.drift?s.bonus:0));
   },
   view(s){return metrics(s,s.tick<130?'Перетащи кристалл в ячейку его цвета':'Сортируй, пока партия на ленте',[
-    ['Готово',s.saved+'/'+s.quota],['Пропущено',s.missed]]);}
+    ['Готово',s.saved+'/'+s.quota],['Пропущено',s.missed],...(s.drift?[['Серия',s.combo]]:[])]);}
 };
 export const itemY=(s,o)=>(s.tick-o.at)*s.speed+25;
+
+export const itemX=(s,o)=>o.x+(s.drift?Math.sin(s.tick*.045+o.i*1.7)*22:0);

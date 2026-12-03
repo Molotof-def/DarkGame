@@ -4,12 +4,13 @@ import { state, refreshMe } from './state.js';
 import { hub, catalog, seasonView } from './views/rebirth.js';
 import { missions } from './views/missions.js';
 import { board } from './views/board.js';
-import { profile } from './views/profile.js';
+import { profile,cosmeticShop } from './views/profile.js';
 import { admin } from './views/admin.js';
 import { collection, mail, newsView, platformAccount, platformAdmin, promo } from './views/platform.js';
 import { social, cooperative } from './views/social.js';
 import { openNotifications } from './views/notifications.js';
 import { replayPending } from './rebirth/pending.js';
+import { studioPigment } from './rebirth/cosmetic-palette.mjs';
 import { initGlobalFx } from './fx.js';
 import { openSettings } from './views/settings.js';
 initGlobalFx();
@@ -26,7 +27,7 @@ function configureTelegram() {
 configureTelegram();
 window.addEventListener('dg:telegram-ready',configureTelegram);
 
-const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,shop:root=>profile(root,'shop'),
+const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,shop:cosmeticShop,
   admin: async(root) => {
     if(!state.me.isAdmin){root.textContent='Доступ закрыт';return;}
     root.append(h('h1',{class:'page-title'},'Управление DARK GAME'));
@@ -57,7 +58,13 @@ async function go(tab) {
 }
 function paintTop() {
   const me = state.me; if (!me) return;
-  document.documentElement.dataset.theme = me.theme || 'rebirth';
+  const html=document.documentElement;
+  html.dataset.theme=me.theme||'rebirth';
+  const theme=studioPigment(me.theme,'theme');
+  html.toggleAttribute('data-studio-theme',Boolean(theme));
+  if(theme){
+    html.style.setProperty('--studio-ink',theme[1]);html.style.setProperty('--studio-panel',theme[2]);
+  }
   const el = $('#tokens');
   const prev = Number(el.dataset.v || me.tokens);
   el.textContent = me.tokens.toLocaleString('ru-RU'); el.dataset.v = me.tokens;
@@ -96,7 +103,8 @@ async function boot() {
       } finally { clearTimeout(wait); }
     }
     attemptedWithCredentials = hasLaunchCredentials();
-    const s = await api.post('/session');
+    const referralTicket = new URLSearchParams(location.search).get('invite');
+    const s = await api.post('/session', referralTicket ? {referralTicket} : {});
     await refreshMe();
     const qref = new URLSearchParams(location.search).get('ref') || '';
     const sp = s.startParam || qref;

@@ -23,8 +23,7 @@ export async function platformAccount(root) {
   const box=h('section',{class:'panel stack'}),feedback=h('section',{class:'panel stack'});
   const data=await api.get('/account/preferences');
   const pref=form(async(values)=>{
-    const x=await api.post('/account/preferences',{...values,favoriteGame:values.favoriteGame||null});
-    document.documentElement.dataset.theme=x.theme;
+    await api.post('/account/preferences',{...values,favoriteGame:values.favoriteGame||null});
     await refreshMe();return 'Настройки сохранены';
   },[
     ['privacy','Видимость активности',[['public','Все игроки'],['friends','Только друзья'],['hidden','Скрыт профиль и статус']]],
@@ -48,7 +47,7 @@ export async function collection(root) {
   root.append(h('h1',{class:'page-title'},'Коллекция'));
   const {items,planets,finds}=await api.get('/collection');
   const types={avatar:'Аватар',frame:'Рамка',background:'Фон',title:'Титул',theme:'Тема',collection:'Коллекция',effect:'Эффект',skin:'Облик'};
-  root.append(h('section',{class:'panel stack'},h('h2',{},'Предметы'),items.length?items.map((i)=>h('p',{},`${types[i.item_type]||'Предмет'} · ${i.item_id}${i.equipped?' · экипирован':''}`)):h('p',{class:'sub'},'Предметов пока нет.')),
+  root.append(h('section',{class:'panel stack'},h('h2',{},'Предметы'),items.length?items.map((i)=>h('p',{},`${types[i.item_type]||'Предмет'} · ${i.name||i.item_id}${i.equipped?' · экипирован':''}`)):h('p',{class:'sub'},'Предметов пока нет.')),
     h('section',{class:'panel stack'},h('h2',{},'Находки ABYSS EXPLORER'),finds.length?finds.map((i)=>h('p',{},i)):h('p',{class:'sub'},'Артефактов пока нет.')),
     h('section',{class:'panel stack'},h('h2',{},'Миры TERRA FORGE'),planets.length?h('div',{class:'season-grid'},planets.map((planet)=>h('div',{},h('p',{class:'sub'},new Date(planet.played_at).toLocaleDateString('ru-RU')),
       h('div',{class:'rb-board',style:{'--cols':7}},planet.tiles.map((t)=>h('span',{class:`rb-cell ${t.river||t.height===0?'water':t.forest?'forest':`land${t.height}`}`}))))))

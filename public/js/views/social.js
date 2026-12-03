@@ -1,21 +1,59 @@
-import { h, avatar, toast } from '../ui.js';
+import { h, avatar, toast, icon, fmt } from '../ui.js';
 import { api } from '../api.js';
+import { state, refreshMe } from '../state.js';
+import { shareText } from '../share.js';
 
 export async function social(root) {
+  const referral=h('section',{class:'panel invite-panel','aria-label':'Приглашения'});
+  const progress=h('div',{class:'invite-progress',role:'status'},'Загрузка приглашений…');
+  const fallback=h('textarea',{class:'in',hidden:true,readonly:true,'aria-label':'Текст приглашения'});
+  const inviteStatus=h('p',{class:'sub result-share-status',role:'status'});
+  const sendLink=(text,url)=>async()=>{
+    fallback.hidden=true;
+    inviteStatus.textContent=await shareText({text,url},fallback);
+  };
+  const navigation=h('div',{class:'invite-actions'},
+    h('button',{class:'btn ghost',onclick:()=>window.dispatchEvent(new CustomEvent('dg:navigate',{detail:'cooperative'}))},'Играть вместе'));
+  if(state.me?.inviteLink){
+    navigation.prepend(h('button',{class:'btn ghost',onclick:sendLink('Добавь меня в друзья в DARK GAME.',state.me.inviteLink)},icon('share'),'Ссылка для друзей'));
+  }
+  referral.append(h('div',{class:'invite-intro'},h('h2',{},'Приглашения'),
+    h('p',{},'Получай DarkToken, когда новый игрок по твоей ссылке завершит свой первый рейтинговый забег с пройденной серией.')),
+    progress,navigation,inviteStatus,fallback);
+  async function loadReferrals(){
+    try {
+      const data=await api.get('/referrals');
+      const claim=h('button',{class:'btn rebirth-primary',onclick:async()=>{
+        claim.disabled=true;
+        try{
+          const {tokens}=await api.post('/referrals/claim');
+          toast(tokens?`Получено ${fmt(tokens)} DarkToken`:'Все награды получены');
+          await Promise.allSettled([loadReferrals(),refreshMe()]);
+        }catch(error){toast(error.message,'err');claim.disabled=false;}
+      }},icon('gift'),`Забрать ${fmt(data.ready*data.reward)} DT`);
+      const counter=(label,value)=>h('div',{},h('dt',{},label),h('dd',{},fmt(value)));
+      progress.replaceChildren(h('dl',{class:'invite-stats'},counter('Вступили',data.joined),
+        counter('К получению',data.ready),counter('Получено',data.claimed)),
+        h('div',{class:'invite-actions'},data.link?h('button',{class:'btn rebirth-primary',onclick:sendLink('Сыграй в DARK GAME по моей ссылке.',data.link)},icon('share'),'Пригласить друга'):h('p',{class:'sub'},'Ссылка доступна после подключения Telegram-бота.'),
+          data.ready?claim:h('span',{class:'invite-reward'},icon('gift'),`+${fmt(data.reward)} DT за друга`)));
+    }catch(error){
+      progress.replaceChildren(h('p',{class:'sub'},error.message),h('button',{class:'btn ghost',onclick:loadReferrals},'Повторить'));
+    }
+  }
   const section=h('section',{class:'panel stack'});
   const requestBox=h('section',{class:'panel stack'});
   const blockBox=h('section',{class:'panel stack'});
   const code=h('input',{class:'in',placeholder:'Игровой ID или @username','aria-label':'Игровой ID или имя пользователя',maxlength:40});
   const found=h('div',{role:'status'});
-  const form=h('form',{class:'row',onsubmit:async(event)=>{
+  const form=h('form',{class:'social-search',onsubmit:async(event)=>{
     event.preventDefault();
     try { await api.post('/friends/add',{code:code.value}); found.textContent='Заявка отправлена';code.value=''; }
     catch(error){found.textContent=error.message;}
   }},code,h('button',{class:'btn ghost',type:'button',onclick:async()=>{
     try { const p=await api.get(`/friends/search?id=${encodeURIComponent(code.value)}`);found.textContent=`${p.name} · уровень ${p.level} · рейтинг ${p.rating}`;}
     catch(error){found.textContent=error.message;}
-  }},'Найти'),h('button',{class:'btn rebirth-primary'},'Отправить'));
-  root.append(h('h1',{class:'page-title'},'Друзья'),h('section',{class:'panel stack'},form,found),section,requestBox,blockBox);
+  }},'Найти'),h('button',{class:'btn rebirth-primary'},'Отправить заявку'));
+  root.append(h('h1',{class:'page-title'},'Друзья'),referral,h('section',{class:'panel stack'},h('h2',{},'Найти игрока'),form,found),section,requestBox,blockBox);
   async function load() {
     try {
       const [friends,requests,blocks]=await Promise.all([api.get('/friends'),api.get('/friends/requests'),api.get('/blocks')]);
@@ -36,7 +74,7 @@ export async function social(root) {
   async function change(action){
     try { await action();await load(); } catch(error){toast(error.message,'err');}
   }
-  await load();
+  await Promise.all([load(),loadReferrals()]);
 }
 
 export async function cooperative(root) {

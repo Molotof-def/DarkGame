@@ -1,5 +1,5 @@
-import { pigments } from '../rebirth/cosmetic-palette.mjs';
-import { h, icon, avatar, rankChip, bar, fmt, toast, haptic, timeAgo, skeletons, openSheet, safeClass } from '../ui.js';
+import { expeditionPigments,studioPigment } from '../rebirth/cosmetic-palette.mjs';
+import { h, icon, avatar, rankChip, bar, fmt, toast, haptic, timeAgo, skeletons, openSheet, safeClass, pigmentStyle } from '../ui.js';
 import { api } from '../api.js';
 import { GAMES } from '../rebirth/catalog.mjs';
 import { state, refreshMe } from '../state.js';
@@ -8,7 +8,8 @@ const TABS = [['overview', 'Статистика'], ['ach', 'Достижени�
 const TYPE_NAMES = { frame: 'Рамки аватара', background: 'Фоны профиля', title:'Титулы',avatar:'Аватары',theme:'Темы',skin:'Облики',effect:'Эффекты',collection:'Коллекционные предметы' };
 
 function card(p, extra) {
-  return h('div', { class: `pbg b-${safeClass(p.background)}` },
+  const pigment=studioPigment(p.background,'background');
+  return h('div', { class: `pbg b-${safeClass(p.background)}${pigment?' studio-backdrop':''}`,style:pigmentStyle(pigment) },
     h('div', { class: 'row' }, avatar(p, 72),
       h('div', { class: 'grow' }, h('div', { class: 'iname', style: { fontSize: '19px' } }, p.name), p.username ? h('div', { class: 'isub' }, '@' + p.username) : null,
         h('div', { class: 'row', style: { gap: '8px', marginTop: '8px', flexWrap: 'wrap' } }, rankChip(p.rank), h('span', { class: 'pill pu' }, p.title))),
@@ -21,11 +22,15 @@ export async function profile(root, initialTab = 'overview') {
   let tab = initialTab;
   const seg = h('div', { class: 'seg' });
   const body = h('div', { class: 'stack' });
-  const me = state.me;
-  const need = me.xpNeed || 1;
+  const me=state.me;
+  function identityCard(player){
+    const need=player.xpNeed||1;
+    return card(player,h('div',{class:'profile-progress'},bar(player.level>=200?100:(player.xp/need)*100),
+      h('p',{class:'sub mono'},`${fmt(player.xp)} / ${fmt(need)} EXP`)));
+  }
+  const identity=h('div',{},identityCard(me));
   root.classList.add('profile-page');
-  root.append(h('h1',{class:'page-title'},'Профиль'),
-    card(me, h('div', { style: { marginTop: '14px' } }, bar(me.level >= 200 ? 100 : (me.xp / need) * 100), h('div', { class: 'sub mono', style: { marginTop: '6px' } }, `${fmt(me.xp)} / ${fmt(need)} EXP${me.nextRank ? ` · до ${me.nextRank.id}: ${fmt(Math.max(0, me.nextRank.at - me.rating))}` : ''}`))),
+  root.append(h('h1',{class:'page-title'},'Профиль'),identity,
     h('div',{class:'catalog-filters',style:{margin:'8px 0'}},
       h('span',{class:'sub'},`ID: ${me.friendCode||'—'}`),
       h('span',{class:'sub'},me.favoriteGame?`Любимая: ${GAMES[me.favoriteGame]?.[0]||me.favoriteGame}`:null),
@@ -33,8 +38,13 @@ export async function profile(root, initialTab = 'overview') {
     h('div', { style: { height: '14px' } }), seg, h('div', { style: { height: '12px' } }), body);
   function drawSeg() { seg.replaceChildren(...TABS.map(([v, n]) => h('button', { class: v === tab ? 'on' : '', onclick: () => { tab = v; drawSeg(); load(); } }, n))); }
   async function load() {
-    body.replaceChildren(...skeletons(3).children);
-    try { await ({ overview, ach, hist, shop })[tab](body); } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+    const panel=h('div',{class:'stack'},...skeletons(3).children);
+    body.replaceChildren(panel);
+    try {
+      await ({overview,ach,hist,shop})[tab](panel,()=>{
+        if(root.isConnected)identity.replaceChildren(identityCard(state.me));
+      });
+    }catch(error){panel.replaceChildren(h('div',{class:'empty'},error.message));}
   }
   drawSeg(); load();
 }
@@ -61,46 +71,100 @@ async function hist(body) {
   const rows = await api.get('/matches?limit=50');
   if (!rows.length) return body.replaceChildren(h('div', { class: 'empty' }, 'История пуста — сыграй первый матч.'));
   body.replaceChildren(...rows.map((m) => h('div', { class: 'item' },
-    h('div', { class: 'grow' }, h('div', { class: 'iname' }, m.gameName, m.won ? h('span', { class: 'pos', style: { marginLeft: '8px' } }, '● победа') : null), h('div', { class: 'isub' }, `${timeAgo(m.played_at)} · +${m.xp_gain} EXP · +${m.token_gain} DT`)),
+    h('div', { class: 'grow' }, h('div', { class: 'iname' }, m.gameName),
+      h('div', { class: 'isub' }, [m.stats?.challengeDay?'Забег дня':null,m.stats?.ending==='loss'?'Поражение':m.won?'Успех':null,
+        timeAgo(m.played_at),`+${m.xp_gain} EXP`,`+${m.token_gain} DT`].filter(Boolean).join(' · '))),
     h('div', { style: { textAlign: 'right' } }, h('div', { class: 'val' }, fmt(m.score)), h('div', { class: `isub ${m.rating_change >= 0 ? 'pos' : 'neg'}` }, (m.rating_change >= 0 ? '+' : '') + m.rating_change)))));
 }
 
-async function shop(body) {
-  const c = await api.get('/cosmetics');
-  const meNow = { ...state.me };
-  const filters=h('div',{class:'cosmetic-filters','aria-label':'Категория косметики'});
-  const selected=new Set(['all']);
-  const out = [
-    h('div',{class:'shop-heading'},h('div',{},h('h2',{},'Косметика'),h('p',{class:'sub'},'Двенадцать цветовых серий для профиля и игр')),h('span',{class:'pill cy'},`${fmt(c.tokens)} DT`)),
-    filters
-  ];
-  const show=type=>{
-    selected.clear();selected.add(type);
-    for(const button of filters.children)button.setAttribute('aria-pressed',String(selected.has(button.dataset.type)));
-    for(const section of body.querySelectorAll('[data-cosmetic-type]'))section.hidden=type!=='all'&&section.dataset.cosmeticType!==type;
-  };
-  for(const [type,label] of [['all','Все'],...Object.entries(TYPE_NAMES)])filters.append(
-    h('button',{class:'btn ghost sm',dataset:{type},onclick:()=>show(type)},label));
-  for (const type of Object.keys(TYPE_NAMES)) {
-    out.push(h('section',{class:'cosmetic-section',dataset:{cosmeticType:type}},h('h3', {}, TYPE_NAMES[type]),h('div', { class: 'shop' }, c.items.filter((i) => i.type === type).sort((a,b)=>Number(b.id.startsWith('studio-'))-Number(a.id.startsWith('studio-'))).map((i) => {
-      const pigment=i.id.startsWith('studio-')?pigments[i.id.split('-').at(-1)]:null;
-      const preview=type==='avatar'&&pigment?avatar({...meNow,avatar:i.id},42):pigment&&h('div',{class:`studio-swatch studio-${type}`,style:{'--swatch':pigment[1],'--shade':pigment[2]},'aria-hidden':'true'},h('i',{}));
-      const prev = preview || (type === 'frame' ? avatar({ ...meNow, frame: i.id }, 44) : type === 'background' ? h('div', { class: `swatch pbg b-${safeClass(i.id)}`, style: { padding: 0 } }) : h('div', { class: 'swatch t' }, i.name));
-      const label = type==='collection' && i.owned ? 'В коллекции' : i.equipped ? 'Надето' : i.owned ? 'Надеть' : i.canBuy ? `Купить · ${i.price} DT` : i.unlockable && i.price ? `${i.price} DT` : i.req ? i.req : 'Недоступно';
-      return h('div', { class: `shopi ${i.equipped ? 'eq' : ''}` }, type === 'title' ? prev : h('div', { class: 'swatch' }, prev), type === 'title' ? null : h('div', { class: 'iname' }, i.name),
-        h('button', { class: `btn sm ${i.owned || i.canBuy ? '' : 'ghost'} block`, disabled: i.equipped || (type==='collection'&&i.owned) || (!i.owned && !i.canBuy), style: { fontSize: '11px' }, onclick: async (event) => {
-          const button=event.currentTarget;
-          button.disabled=true;
-          try {
-            if (!i.owned) await api.post('/cosmetics/buy', { type: i.type, id: i.id });
-            if(type !== 'collection') await api.post('/profile/equip', { type: i.type, id: i.id });
-            haptic('success'); toast(`${i.name} надето`, 'ok'); await refreshMe(); window.dispatchEvent(new CustomEvent('dg:rerender'));
-          } catch (e) { toast(e.message, 'err'); button.disabled=false; }
-        } }, label));
-    }))));
+const RELIC_ICONS={'relic-magnet-core':'magnet_rift','relic-dive-relic':'dive_veil','relic-salvage-mark':'patch_bay',
+  'relic-comet-glass':'comet_relay','relic-canyon-map':'canyon_rush','relic-pulse-disc':'pulse_stage'};
+const newCosmetic=i=>expeditionPigments.has(i.id.split('-').at(-1))||Object.hasOwn(RELIC_ICONS,i.id);
+const PAGE_SIZE=12;
+
+export async function cosmeticShop(root){
+  const wallet=h('aside',{class:'shop-vault'},h('button',{class:'btn ghost',onclick:()=>
+    window.dispatchEvent(new CustomEvent('dg:navigate',{detail:'collection'}))},icon('gift'),'Моя коллекция'));
+  const shelf=h('div',{class:'stack'});
+  root.append(h('div',{class:'standalone-shop-heading'},h('h1',{class:'page-title'},'Косметика'),wallet),shelf);
+  await shop(shelf,null,true);
+}
+
+async function shop(body,refreshCard,standalone=false) {
+  let data=await api.get('/cosmetics');
+  let visible=PAGE_SIZE,mode='all',busy=false;
+  const balance=h('span',{class:'pill cy'});
+  const results=h('div',{class:'shop-results'});
+  const count=h('p',{class:'sub shop-count',role:'status'});
+  const search=h('input',{class:'in',type:'search',placeholder:'Поиск по названию','aria-label':'Поиск косметики',oninput:resetList});
+  const select=h('select',{class:'in','aria-label':'Категория косметики',onchange:resetList},
+    [['all','Все категории'],...Object.entries(TYPE_NAMES)].map(([value,label])=>h('option',{value},label)));
+  const modes=[['all','Всё'],['new','Новинки'],['owned','Моё']].map(([value,label])=>
+    h('button',{class:'btn ghost sm','aria-pressed':String(value===mode),onclick:()=>{
+      mode=value;
+      modes.forEach((button,i)=>button.setAttribute('aria-pressed',String(['all','new','owned'][i]===value)));
+      resetList();
+    }},label));
+  body.replaceChildren(h('div',{class:'shop-heading'},standalone?h('p',{class:'sub'},'Баланс магазина'):h('h2',{},'Косметика'),balance),
+    h('div',{class:'shop-toolbar'},h('div',{class:'shop-modes'},modes),h('div',{class:'shop-inputs'},search,select)),
+    count,results);
+  function resetList(){visible=PAGE_SIZE;draw();}
+  function draw(){
+    const term=search.value.trim().toLocaleLowerCase('ru-RU');
+    const items=data.items.filter(i=>(select.value==='all'||i.type===select.value)
+      &&(mode==='all'||(mode==='new'?newCosmetic(i):i.owned))&&i.name.toLocaleLowerCase('ru-RU').includes(term))
+      .sort((a,b)=>Number(newCosmetic(b))-Number(newCosmetic(a)));
+    balance.textContent=fmt(data.tokens)+' DT';
+    count.textContent='Предметов: '+fmt(items.length);
+    results.replaceChildren(items.length?h('div',{class:'shop'},items.slice(0,visible).map(tile)):
+      h('p',{class:'panel sub'},'По этим фильтрам ничего нет.'),
+      items.length>visible?h('button',{class:'btn ghost shop-more',onclick:()=>{
+        const first=visible;visible+=PAGE_SIZE;draw();
+        results.querySelectorAll('.shopi')[first]?.focus({preventScroll:true});
+      }},'Показать ещё'):null);
   }
-  body.replaceChildren(...out);
-  show('all');
+  function tile(item){
+    const pigment=studioPigment(item.id,item.type);
+    const preview=item.type==='avatar'&&pigment?avatar({...state.me,avatar:item.id},46)
+      :item.type==='frame'?avatar({...state.me,frame:item.id},46)
+      :Object.hasOwn(RELIC_ICONS,item.id)?h('div',{class:'shop-relic','aria-hidden':'true'},icon(RELIC_ICONS[item.id]))
+      :pigment?h('div',{class:'studio-swatch studio-'+item.type,style:pigmentStyle(pigment),'aria-hidden':'true'},h('i',{}))
+      :item.type==='background'?h('div',{class:'swatch pbg b-'+safeClass(item.id)})
+      :icon(item.type==='title'?'star':'gift');
+    const label=item.type==='collection'&&item.owned?'В коллекции':item.equipped?'Надето'
+      :item.owned?'Надеть':item.canBuy?`Купить · ${item.price} DT`:item.unlockable&&item.price?`${item.price} DT`:item.req||'Недоступно';
+    const action=h('button',{class:'btn ghost sm',disabled:item.equipped||(item.owned&&item.type==='collection')||(!item.owned&&!item.canBuy),
+      onclick:async()=>{
+        if(busy)return;
+        busy=true;action.disabled=true;
+        try{
+          if(item.owned){
+            await api.post('/profile/equip',{type:item.type,id:item.id});
+          }else{
+            await api.post('/cosmetics/buy',{type:item.type,id:item.id});
+          }
+          haptic('success');toast(item.owned?'Предмет надет':'Добавлено в коллекцию','ok');
+          if(item.owned){
+            for(const other of data.items)if(other.type===item.type)other.equipped=other.id===item.id;
+          }else{
+            item.owned=true;data.tokens-=item.price;
+            for(const other of data.items)if(other.price>data.tokens||other===item)other.canBuy=false;
+          }
+          if(body.isConnected)draw();
+          await refreshMe();refreshCard?.();
+        }catch(error){
+          if(error.status===409){
+            try {data=await api.get('/cosmetics');draw();}catch (_) { /* Keep current prices until the next refresh. */ }
+          }
+          toast(error.message,'err');
+        }finally{busy=false;if(action.isConnected)action.disabled=false;}
+      }},label);
+    return h('article',{class:'shopi'+(item.equipped?' eq':''),tabindex:-1,dataset:{item:item.id}},
+      h('div',{class:'shop-preview'},preview),
+      h('div',{class:'shop-item-copy'},h('small',{},TYPE_NAMES[item.type]),h('b',{},item.name)),
+      action);
+  }
+  draw();
 }
 
 export async function showPlayer(id) {

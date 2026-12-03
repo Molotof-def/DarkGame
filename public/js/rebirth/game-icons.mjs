@@ -1,4 +1,6 @@
 export const gameIcons = {
+  magnet_rift:'<path d="M5 6v7a7 7 0 0 0 14 0V6h-4v7a3 3 0 0 1-6 0V6H5Zm0 4h4m6 0h4M7 2v2m10-2v2"/>',
+  comet_relay:'<path d="M4 20 9 15m-4 0 4-4m0 8 4-4"/><path d="M10 14c-1-4 4-10 10-10 0 6-6 11-10 10Z"/><circle cx="16" cy="8" r="1"/>',
   canyon_rush:'<path d="m12 3 8 16-8-4-8 4 8-16Zm0 5v4"/>',
   pulse_stage:'<path d="M3 13h4l2-6 4 12 3-10 2 4h3"/>',
   orbit_flick:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-35 12 12)"/>',

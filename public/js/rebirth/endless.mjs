@@ -22,11 +22,21 @@ export function endurance(id,engine,maxLevel){
     if(id==='orbit_flick')game.limit=Math.max(2,5-difficulty-Math.floor(wave/4));
     if(id==='hex_bloom')game.limit=Math.max(10,17-difficulty-Math.floor(wave/3));
     if(id==='patch_bay')game.limit=Math.max(game.solution.flat().length+4,game.limit-wave*3);
+    if(config.revision>=6){
+      if(id==='pulse_stage')game.window=Math.max(2,game.window-1);
+      if(id==='dive_veil'&&wave>=2)game.oxygen=Math.max(65,game.oxygen-6-difficulty*2);
+      if(id==='crystal_sort')game.quota=Math.min(game.items.length,game.quota+Math.min(3,1+Math.floor(wave/4)));
+      if(id==='orbit_flick'&&wave>=2)game.radius=Math.max(10,game.radius-2);
+      if(id==='patch_bay')game.limit=Math.max(game.solution.flat().length+3,game.limit-(3+difficulty*2));
+      if(id==='crate_shift')game.limit=Math.max(game.solution.length+8,game.limit-5-difficulty);
+      if(id==='hex_bloom'&&wave>=3)game.limit=Math.max(10,game.limit-1);
+    }
     return game;
   }
-  function finish(state){
+  function finish(state,ending){
     outcome(state,state.cleared>0,state.points,{
-      mode:'endless',waves:state.cleared,difficulty:state.config.difficulty
+      mode:'endless',ending,waves:state.cleared,difficulty:state.config.difficulty,
+      ...(state.runStats||{})
     });
   }
   function advance(state){
@@ -34,7 +44,11 @@ export function endurance(id,engine,maxLevel){
     if(!local)return;
     const factor=[0,1,1.22,1.5][state.config.difficulty];
     state.points+=Math.round((local.score+(local.won?state.wave*30:0))*factor);
-    if(!local.won){finish(state);return;}
+    if(id==='magnet_rift')state.runStats={cargo:(state.runStats?.cargo||0)+local.stats.caught,
+      combo:Math.max(state.runStats?.combo||0,local.stats.combo)};
+    if(id==='dive_veil'&&state.config.revision>=7)state.runStats={scans:(state.runStats?.scans||0)+local.stats.scanned,
+      relics:(state.runStats?.relics||0)+(local.won?local.stats.relic:0)};
+    if(!local.won){finish(state,'loss');return;}
     state.cleared++;state.signal++;
     state.inner=spawn(state.config,++state.wave);
   }
@@ -44,12 +58,12 @@ export function endurance(id,engine,maxLevel){
     act(state,action,index){
       if(action==='bank'){
         if(!state.cleared&&!(id==='canyon_rush'&&state.points>0))return false;
-        finish(state);return true;
+        finish(state,'bank');return true;
       }
       if(engine.realtime)return false;
       if(!engine.act(state.inner,action,index))return false;
       state.actionsTaken++;advance(state);
-      if(!state.result&&state.actionsTaken>=RUN_ACTIONS)finish(state);
+      if(!state.result&&state.actionsTaken>=RUN_ACTIONS)finish(state,'limit');
       return true;
     },
     tick(state,input){
@@ -60,7 +74,7 @@ export function endurance(id,engine,maxLevel){
         const last=game.gates.at(-1),rng=game.rng;
         const tier=Math.floor(game.clean/5);
         const previousIndex=game.index;
-        game.gates.push({at:last.at+Math.max(56,94-tier*3),x:limit(last.x+rng(180)-90,55,305),
+        game.gates.push({at:last.at+Math.max(state.config.revision>=6?47:56,94-tier*(state.config.revision>=6?4:3)),x:limit(last.x+rng(180)-90,55,305),
           width:Math.max(46,102-state.config.difficulty*9-tier*3)});
         engine.tick(game,input);
         if(game.index===previousIndex)game.gates.pop();
@@ -77,12 +91,12 @@ export function endurance(id,engine,maxLevel){
         }
         // The base campaign uses a short time limit. Its survival variant continues through it.
         if(game.result&&game.hull>0)delete game.result;
-        if(game.hull<=0)finish(state);
+        if(game.hull<=0)finish(state,'loss');
       } else {
         engine.tick(game,input);advance(state);
       }
       if(game.signal!==previous)state.signal++;
-      if(!state.result&&state.tick>=RUN_TICKS)finish(state);
+      if(!state.result&&state.tick>=RUN_TICKS)finish(state,'limit');
     },
     view(state){
       const view=engine.view(state.inner);

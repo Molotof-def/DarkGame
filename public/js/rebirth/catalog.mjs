@@ -1,8 +1,17 @@
 import { TOUCH_GAMES } from './touch-meta.mjs';
 import { FRONTIER } from './frontier-meta.mjs';
 
+const runDescriptions = {
+  orbit_flick:'Собирай кольца цепочкой одним броском.',
+  patch_bay:'Соединяй гнёзда через реле, пока хватает ходов.',
+  crate_shift:'Доставляй пронумерованные контейнеры на свои платформы.',
+  crystal_sort:'Сортируй кристаллы и набирай комбо на движущейся ленте.',
+  dive_veil:'Сканируй маяки у термальных гейзеров и доставь реликвию к бую.',
+  hex_bloom:'Расширяй сад, пробирайся к воде и собирай семена.',
+};
+
 export const GAMES = Object.freeze({
-  ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,[name,genre,desc,color]])=>[id+'_run',[name,genre,desc,color,'games']])),
+  ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,[name,genre,desc,color]])=>[id+'_run',[name,genre,runDescriptions[id]||desc,color,'games']])),
   ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,[name,genre,desc,color]])=>[id,[name+' · Архив',genre,desc,color,'games']])),
   ...Object.fromEntries(Object.entries(FRONTIER).map(([id,[name,genre,description,color]])=>[id,[name,genre,description,color,'games']])),
   void_survivor: ['VOID SURVIVOR', 'Roguelite', 'Выживи в волнах существ и собери билд, способный остановить Смотрителя.', '#ba9bff', 'void_survivor'],
@@ -20,4 +29,4 @@ export const GAMES = Object.freeze({
 });
 export const GAME_IDS = Object.freeze(Object.keys(GAMES));
 
-export const SPOTLIGHT = Object.freeze(Object.keys(TOUCH_GAMES).map(id=>id+'_run'));
+export const SPOTLIGHT = Object.freeze(['magnet_rift','comet_relay', ...Object.keys(TOUCH_GAMES).filter(id=>!['magnet_rift','comet_relay'].includes(id))].map(id=>id+'_run'));

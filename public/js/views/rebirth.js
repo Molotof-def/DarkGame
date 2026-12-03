@@ -5,28 +5,31 @@ import { SPOTLIGHT, GAMES } from '../rebirth/catalog.mjs';
 
 
 const favorites = () => {
-  try { return new Set(JSON.parse(localStorage.getItem('dg-favorites') || '[]')); }
+  try {
+    const ids=JSON.parse(localStorage.getItem('dg-favorites')||'[]');
+    return new Set(Array.isArray(ids)?ids:[]);
+  }
   catch (_) { return new Set(); }
 };
 const nav = (tab) => window.dispatchEvent(new CustomEvent('dg:navigate', { detail: tab }));
-const play = async (id) => {
+const play = async (id,difficulty,day) => {
   const { openGame } = await import('../rebirth/player.js');
-  openGame(id);
+  openGame(id,difficulty,day);
 };
 
 function cover(id, eager = false, thumbnail = false) {
-  return h('img', { class: 'cover', src: `/media/${id.replace(/_run$/,'')}.webp`, alt: '', loading: eager || thumbnail ? 'eager' : 'lazy', decoding: eager ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
+  return h('img', { class: 'cover', src: `/media/${id.replace(/_run$/,'')}.webp`, alt: '', loading: eager || thumbnail ? 'eager' : 'lazy', decoding: eager || thumbnail ? 'auto' : 'async', fetchpriority: eager ? 'high' : null });
 }
 
 function gameTile(id, stats, fav, onChange) {
   const [name, genre, description] = GAMES[id];
   const star = h('button', { type: 'button', class: 'favorite-button', 'aria-label': `Избранное: ${name}`, 'aria-pressed': String(fav.has(id)), onclick: () => {
     if (fav.has(id)) fav.delete(id); else fav.add(id);
-    localStorage.setItem('dg-favorites', JSON.stringify([...fav]));
+    try { localStorage.setItem('dg-favorites', JSON.stringify([...fav])); } catch (_) { /* Session-only in private WebViews. */ }
     star.setAttribute('aria-pressed', String(fav.has(id)));
     if(onChange)onChange();
   } }, icon('star'));
-  return h('article', { class: 'game-tile' },
+  return h('article', { class: 'game-tile',dataset:{game:id} },
     h('button', { class: 'game-tile-link', onclick: () => play(id) },
       h('div', { class: 'tile-cover' }, cover(id)),
       h('div', { class: 'tile-text' }, h('span', { class: 'game-genre' }, icon(id), genre), h('h3', {}, name), h('p', {}, description),
@@ -59,12 +62,18 @@ export async function hub(root) {
     featured.replaceChildren(cover(id,true),
       h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),
         h('div',{class:'feature-actions'},h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть'),h('span',{class:'feature-genre'},icon(id),genre))));
+    if(!document.body.classList.contains('calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      featured.querySelector('.feature-content').animate([{opacity:0.72,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:240,easing:'ease-out'});
     for(const button of switcher.children)button.setAttribute('aria-pressed',String(button.dataset.game===id));
   }
   for(const id of SPOTLIGHT)switcher.append(h('button',{type:'button',dataset:{game:id},onclick:()=>feature(id)},
     cover(id,false,true),h('span',{class:'switcher-label'},h('strong',{},GAMES[id][0]),h('small',{},GAMES[id][1]))));
   feature(SPOTLIGHT[0]);
+  const launchers=h('div',{class:'hub-launchers','aria-label':'Быстрый запуск'},
+    ['canyon_rush_run','pulse_stage_run'].map(id=>h('button',{class:'hub-launch',onclick:()=>play(id)},
+      cover(id,false,true),h('span',{},icon(id),h('strong',{},GAMES[id][0])),icon('play'))));
   root.classList.add('landing');
+  const challenge = h('section',{class:'panel daily-run','aria-label':'Забег дня'});
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');
   const season = h('div', { class: 'panel-data' }, 'Загрузка сезона…');
   const current = h('div', { class: 'quick-list' }, 'История пока пуста');
@@ -73,20 +82,24 @@ export async function hub(root) {
     playerPanel(me),
     h('section', { class: 'panel' }, sectionHeader('Сезон', 'Пропуск', () => nav('season')), season),
     h('section', { class: 'panel' }, sectionHeader('Задания', 'Все', () => nav('missions')), missions),
-    h('section', { class: 'panel' }, sectionHeader('Друзья', 'Список', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
+    h('section', { class: 'panel' }, sectionHeader('Друзья', 'Приглашения', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
   const quick = [...favorites()].filter((id) => SPOTLIGHT.includes(id));
   root.append(
-    h('div',{class:'hub-heading'},h('div',{class:'hub-title'},h('h1',{class:'page-title'},'Игровой центр'),h('p',{},'Бесконечные забеги и личные рекорды')),
+    h('div',{class:'hub-heading'},h('div',{class:'hub-title'},h('h1',{class:'page-title'},'Игровой центр'),h('p',{},'Десять игр с управлением пальцем')),
       h('div',{class:'hub-tools'},
+        h('button',{class:'text-button',onclick:()=>nav('social')},icon('users'),'Друзья'),
         h('button',{class:'text-button',onclick:()=>nav('shop')},icon('star'),'Косметика'),
         h('button',{class:'text-button',onclick:()=>nav('games')},'Каталог игр',icon('arrow')))),
-    h('div',{class:'flight-deck'},featured,switcher),
+    h('div',{class:'flight-deck'},featured,h('div',{class:'flight-index'},h('h2',{},'Библиотека'),switcher)),
+    launchers,
+    challenge,
     h('div',{class:'dashboard-layout'},h('div',{class:'dashboard-main'},
       h('section',{class:'panel'},sectionHeader('Недавние игры'),current),
       quick.length ? h('section',{class:'panel'},sectionHeader('Избранное'),
         h('div',{class:'quick-list'},quick.map(id=>h('button',{class:'text-button',onclick:()=>play(id)},icon('play'),GAMES[id][0])))) : null,
       h('section',{class:'panel'},sectionHeader('Новости и события','Календарь',()=>nav('news')),news)),right));
   await Promise.allSettled([
+    showChallenge(challenge),
     api.get('/missions').then((r) => {
       const items = (r.daily?.items || r.missions || []).slice(0, 3);
       missions.replaceChildren(...(items.length ? items.map((item) => h('p', {}, item.title,
@@ -111,21 +124,49 @@ export async function hub(root) {
   ]);
 }
 
+async function showChallenge(root){
+  const title=h('h2',{},'Забег дня');
+  root.replaceChildren(title,h('p',{class:'sub',role:'status'},'Ищем сегодняшнюю карту…'));
+  try{
+    const data=await api.get('/games/challenge');
+    if(!GAMES[data.game])throw new Error('Карта недоступна');
+    const reset=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}).format(new Date(data.next));
+    const board=h('details',{class:'daily-board'},h('summary',{},'Таблица дня'),
+      data.me?h('p',{class:'daily-own'},'Твой результат · '+fmt(data.me.score)+' · место '+fmt(data.me.place)):null,
+      data.rows.length?h('ol',{},data.rows.map(p=>h('li',{},
+        h('span',{class:'daily-place'},p.place),h('span',{},p.name),h('strong',{},fmt(p.score))))):
+        h('p',{class:'sub'},'Сегодня ещё нет результатов.'));
+    root.replaceChildren(h('div',{class:'daily-brief'},cover(data.game),
+      h('div',{},title,h('strong',{},data.name),
+        h('p',{class:'sub'},`Одинаковая карта · обычная сложность · смена в ${reset}`)),
+      h('button',{class:'btn rebirth-primary',disabled:!data.available,
+        onclick:()=>play(data.game,data.difficulty,data.day)},icon('play'),data.available?'На старт':'Недоступно')),
+      board);
+  }catch(error){
+    root.replaceChildren(title,h('p',{class:'sub'},error.message),
+      h('button',{class:'btn ghost',onclick:()=>showChallenge(root)},'Повторить'));
+  }
+}
+
 export async function catalog(root) {
   const fav = favorites();
   const list = h('div', { class: 'showcase catalog-grid' });
   const stat = new Map();
   let selected = 'all';
+  const search=h('input',{class:'in',type:'search',placeholder:'Название игры', 'aria-label':'Поиск игр',oninput:()=>change(selected)});
+  const found=h('span',{class:'catalog-count',role:'status'});
   const all = h('button', { class: 'btn ghost', onclick: () => change('all') }, 'Все игры');
   const starred = h('button', { class: 'btn ghost', onclick: () => change('favorites') }, 'Избранное');
 
   function change(filter) {
     selected = filter;
     [all, starred].forEach((el, i) => el.setAttribute('aria-pressed', String(['all', 'favorites'][i] === filter)));
-    const ids = filter === 'all' ? SPOTLIGHT : SPOTLIGHT.filter((id) => fav.has(id));
-    list.replaceChildren(...(ids.length ? ids.map((id) => gameTile(id, stat.get(id), fav, filter==='favorites'?()=>change(filter):null)) : [h('p', { class: 'panel-data' }, 'Здесь появятся игры, которые ты отметил в каталоге.')]));
+    const term=search.value.trim().toLocaleLowerCase('ru');
+    const ids=SPOTLIGHT.filter(id=>(filter==='all'||fav.has(id))&&GAMES[id][0].toLocaleLowerCase('ru').includes(term));
+    found.textContent=String(ids.length)+' / '+SPOTLIGHT.length;
+    list.replaceChildren(...(ids.length ? ids.map((id) => gameTile(id, stat.get(id), fav, filter==='favorites'?()=>change(filter):null)) : [h('p', { class: 'panel-data' }, term?'Игр с таким названием нет':'Здесь появятся игры, которые ты отметил в каталоге.')]));
   }
-  root.append(h('h1', { class: 'page-title' }, 'Игры'), h('div', { class: 'catalog-filters' }, all, starred), list);
+  root.append(h('h1', { class: 'page-title' }, 'Игры'), h('div',{class:'library-toolbar'},h('div',{class:'catalog-filters'},all,starred),h('label',{class:'catalog-search'},icon('search'),search,found)),list);
   change('all');
   if (!state.me) return;
   try {

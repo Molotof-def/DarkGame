@@ -1,5 +1,5 @@
 import { gameIcons } from './rebirth/game-icons.mjs';
-import { pigments } from './rebirth/cosmetic-palette.mjs';
+import { pigments,studioPigment,expeditionPigments } from './rebirth/cosmetic-palette.mjs';
 import { tg } from './api.js';
 import { state } from './state.js';
 import { settings, sfx, dprCap as _dpr } from './settings.js';
@@ -32,6 +32,10 @@ export function svg(markup, cls) {
   return t.content.firstChild;
 }
 const ICONS = {
+  share: '<path d="M12 15V3m-4 4 4-4 4 4M6 11H4v9h16v-9h-2"/>',
+
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+
   void_survivor: '<path d="M12 3 19 20l-7-4-7 4zM12 8v5"/>',
   gravity_lab: '<path d="M3 7h3m12 0h3M3 17h3m12 0h3"/><circle cx="12" cy="12" r="5"/><path d="M12 2v3m0 14v3"/>',
   time_loop: '<path d="M6 4h12M6 20h12M8 4v3l4 5-4 5v3m8-16v3l-4 5 4 5v3"/>',
@@ -46,8 +50,8 @@ const ICONS = {
   mirror_world: '<path d="M12 3v18M9 5H5v14h4m6-14h4v14h-4M7 9v6m10-6v6"/>',
   star: '<path d="M12 3.5l2.5 5.2 5.8.8-4.2 4.1 1 5.8-5.1-2.7-5.1 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
   arrow: '<path d="M4.5 12h14m-5-5 5 5-5 5"/>',
-  games: '<rect x="3" y="6" width="18" height="12" rx="4"/><path d="M7 12h5m-2.5-2.5v5M16 11h.01M18 13h.01"/>',
-  home: '<path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/>',
+  games: '<path d="M5 7h14c1.4 0 2.2 1.2 2.5 2.5l1 5a2.3 2.3 0 0 1-3.8 2.1l-2.2-2.1h-9l-2.2 2.1a2.3 2.3 0 0 1-3.8-2.1l1-5C2.8 8.2 3.6 7 5 7Zm2.5 2.5v4m-2-2h4m6-1h.01m3 2h.01"/>',
+  home: '<path d="m3 11 9-8 9 8M5.5 9v9.5c0 1 .5 1.5 1.5 1.5h10c1 0 1.5-.5 1.5-1.5V9M10 20v-6h4v6"/>',
   target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 01-8 0zM8 6H5v1a3 3 0 003 3M16 6h3v1a3 3 0 01-3 3M12 13v4M8 20h8M10 17h4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-5.5 8-5.5s6.5 1.5 8 5.5"/>',
@@ -72,7 +76,7 @@ const ICONS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   users: '<circle cx="9" cy="9" r="3.5"/><path d="M2.5 19c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 6a3.5 3.5 0 010 6.5M18 14.5c2 .6 3.2 2.2 3.5 4.5"/>',
 };
-export const icon = (name) => svg(gameIcons[name.replace(/_run$/, '')] || ICONS[name] || '');
+export const icon = (name) => svg(gameIcons[String(name||'').replace(/_run$/, '')] || ICONS[name] || '');
 
 export function toast(msg, kind = '') {
   const el = $('#toast');
@@ -92,6 +96,11 @@ export function haptic(kind = 'light') {
   } catch (_) { /* ignore */ }
 }
 
+const studioEmblems=['comet_relay','canyon_rush','pulse_stage','orbit_flick','patch_bay','crate_shift','crystal_sort','dive_veil','hex_bloom'];
+export function pigmentStyle(pigment){
+  return pigment?{'--swatch':pigment[1],'--shade':pigment[2]}:undefined;
+}
+
 export function avatar(p, size = 56) {
   const inner = h('div', { class: 'in' });
   const letter = (p.name || '?').trim().charAt(0).toUpperCase();
@@ -101,13 +110,17 @@ export function avatar(p, size = 56) {
     inner.style.setProperty('--swatch',emblem[1]);
     inner.style.setProperty('--shade',emblem[2]);
     inner.classList.add('studio-avatar');
-    inner.replaceChildren(icon(Object.keys(gameIcons)[Object.keys(pigments).indexOf(p.avatar.slice(14))%8]));
+    const key=p.avatar.slice(14);
+    const marks=expeditionPigments.has(key)?['magnet_rift',...studioEmblems]:studioEmblems;
+    inner.replaceChildren(icon(marks[Object.keys(pigments).indexOf(key)%marks.length]));
   } else if (p.photoUrl) {
     const img = h('img', { src: p.photoUrl, alt: '', referrerpolicy: 'no-referrer', loading: 'lazy' });
     img.addEventListener('error', () => img.remove());
     inner.append(img);
   }
-  return h('div', { class: `av f-${safeClass(p.frame)}`, style: { '--s': size + 'px' } }, inner);
+  const frame=studioPigment(p.frame,'frame');
+  return h('div', { class: `av f-${safeClass(p.frame)}${frame?' studio-ring':''}`,
+    style: { '--s': size + 'px',...pigmentStyle(frame) } }, inner);
 }
 export const safeClass = (s) => String(s || 'default').replace(/[^a-z0-9_-]/gi, '');
 export const rankChip = (id) => h('span', { class: `rank rk-${safeClass(id)}` }, state.me?.ranks?.find((r)=>r.id===id)?.name || id);

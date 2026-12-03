@@ -1,6 +1,6 @@
 // Player settings (stored on the device) and tiny synthesized sound effects (no audio files needed).
 const KEY = 'dg_settings_v1';
-const DEFAULTS = { haptics: true, sound: true, volume: 0.6, effects: true, quality: 'high', hints: true, fps: 60, contrast: false, touchGuide: true, beats: true, swipe: 18 };
+const DEFAULTS = { haptics: true, sound: true, volume: 0.6, effects: true, quality: 'high', hints: true, fps: 60, contrast: false, touchGuide: true, beats: true, swipe: 18, scenery: true, bursts: 'normal', compact: false };
 let data = { ...DEFAULTS };
 try { data = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (_) { /* private mode */ }
 
@@ -13,12 +13,21 @@ export const settings = new Proxy(data, {
     return true;
   },
 });
-export const resetSettings = () => { for (const k of Object.keys(DEFAULTS)) settings[k] = DEFAULTS[k]; };
+export const graphicsPresets = {
+  energy:{quality:'low',fps:30,scenery:false,effects:false,bursts:'normal'},
+  balanced:{quality:'balanced',fps:60,scenery:true,effects:true,bursts:'normal'},
+  cinema:{quality:'high',fps:60,scenery:true,effects:true,bursts:'bold'}
+};
+export function applyGraphicsPreset(key) {
+  Object.assign(settings,graphicsPresets[key]);
+}
+export const resetSettings = () => Object.assign(settings,DEFAULTS);
 export const defaults = DEFAULTS;
 export const dprCap = () => Math.min(({ low:1, balanced:1.5, high:2 })[data.quality] || 2, window.devicePixelRatio || 1);
 function apply() {
   document.body.classList.toggle('calm', !data.effects);
   document.body.classList.toggle('high-contrast', data.contrast);
+  document.body.classList.toggle('compact-hud', data.compact);
 }
 window.addEventListener('DOMContentLoaded', apply);
 if (document.body) apply();
