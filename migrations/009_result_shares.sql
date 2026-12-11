@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS result_shares (
+  slug VARCHAR(24) PRIMARY KEY,
+  match_id BIGINT NOT NULL UNIQUE REFERENCES matches(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (slug ~ '^[A-Za-z0-9_-]{24}$')
+);

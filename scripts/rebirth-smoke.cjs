@@ -50,6 +50,12 @@ async function main(){
   assert.ok((await a('GET','/season')).progress.xp>=100);
   await a('POST','/season/claim',{tier:1});
   await a('POST','/season/claim',{tier:1},409);
+  const pass=await a('GET','/season');
+  const ready=pass.rewards.filter(r=>!r.claimed&&r.tier<=pass.progress.level).map(r=>r.tier);
+  const claimAll=()=>a('POST','/season/claim-all',{seasonId:String(pass.active.id)});
+  const batches=await Promise.all([claimAll(),claimAll()]);
+  assert.deepEqual(batches.flatMap(r=>r.tiers).sort((a,b)=>a-b),ready);
+  await a('POST','/season/claim-all',{seasonId:'999999999'},409);
   assert.equal((await a('GET','/leaderboard?game=gravity_lab')).game,'gravity_lab');
 
   const code='TEST-'+crypto.randomBytes(7).toString('hex').toUpperCase();

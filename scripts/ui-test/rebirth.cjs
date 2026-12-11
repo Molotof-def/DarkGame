@@ -6,7 +6,7 @@ const path=require('node:path');
 const { chromium }=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.TEST_URL||'http://127.0.0.1:3001';
 const shots=process.env.SHOTS_DIR||'screenshots';
-const names=['MAGNET RIFT','CANYON RUSH','PULSE STAGE','ORBIT FLICK','PATCH BAY','CRATE SHIFT','CRYSTAL SORT','DIVE VEIL','HEX BLOOM','COMET RELAY'];
+const names=['DEAD FREQUENCY','FOLDLINE','MAGNET RIFT','CANYON RUSH','PULSE STAGE','ORBIT FLICK','PATCH BAY','CRATE SHIFT','CRYSTAL SORT','DIVE VEIL','HEX BLOOM','COMET RELAY'];
 const widths=[320,375,390,430,768,1280,1920];
 
 async function main(){
@@ -52,6 +52,12 @@ async function main(){
       await page.getByRole('heading',{name,exact:true}).click();
       await page.getByRole('dialog',{name}).getByRole('button',{name:'Начать',exact:true}).click();
       await page.locator('.rb-game-status').waitFor();
+      if(name==='DEAD FREQUENCY'){
+        const signal=page.getByRole('button',{name:'Импульс',exact:true});
+        await signal.click();
+        await page.locator('.signal-map[data-echo=true]').waitFor();
+        assert.equal(await signal.isDisabled(),true);
+      }
       if(name==='MAGNET RIFT'){
         const switcher=page.getByRole('button',{name:'Сменить полярность'});
         await switcher.click();
@@ -87,10 +93,45 @@ async function main(){
     await page.getByRole('button',{name:'Завершить и сохранить'}).click();
     await page.locator('.finish-card[data-result=win]').waitFor();
     await page.evaluate(()=>{ navigator.share=async data=>{window.lastShare=data;}; });
-    await page.getByRole('button',{name:'Поделиться',exact:true}).click();
+    await page.getByRole('button',{name:'Поделиться карточкой',exact:true}).click();
+    const card=page.locator('.finish-share img');
+    await card.waitFor();
+    await card.evaluate(img=>img.decode());
+    await page.getByRole('button',{name:'Отправить ссылку',exact:true}).click();
     const shared=await page.evaluate(()=>window.lastShare);
     assert.match(shared.text,/PATCH BAY[\s\S]+очков/);
-    assert.match(shared.url,/^https?:/);
+    assert.match(shared.url,/\/result\/[A-Za-z0-9_-]{24}$/);
+    const publicPage=await context.newPage();
+    await publicPage.goto(shared.url);
+    await publicPage.getByRole('link',{name:'Побить результат'}).waitFor();
+    await publicPage.screenshot({path:path.join(shots,'shared-result.png')});
+    await publicPage.close();
+    const rival=await context.newPage();
+    await rival.setViewportSize({width:390,height:844});
+    await rival.route('https://telegram.org/**',route=>route.abort());
+    const slug=new URL(shared.url).pathname.split('/').at(-1);
+    await rival.goto(base+'/?'+new URLSearchParams({dev:'49',play:started.game,duel:slug}));
+    await rival.getByRole('button',{name:'Принять вызов'}).waitFor();
+    assert.equal(await rival.getByLabel('Сложность',{exact:true}).isDisabled(),true);
+    const rivalStart=rival.waitForResponse(response=>response.url().endsWith('/api/games/start'));
+    await rival.getByRole('button',{name:'Принять вызов'}).click();
+    const rivalConfig=(await (await rivalStart).json()).config;
+    assert.equal(rivalConfig.seed,started.config.seed);
+    const rivalField=await rival.locator('.touch-field canvas').boundingBox();
+    const at=i=>[rivalField.x+(12+(i%puzzle.cols+.5)*336/puzzle.cols)*rivalField.width/360,
+      rivalField.y+(42+(Math.floor(i/puzzle.cols)+.5)*336/puzzle.rows)*rivalField.height/420];
+    await rival.waitForTimeout(1450);
+    for(const wire of puzzle.solution){
+      await rival.mouse.move(...at(wire[0]));
+      await rival.mouse.down();
+      for(const i of wire.slice(1))await rival.mouse.move(...at(i),{steps:6});
+      await rival.mouse.up();
+    }
+    await rival.getByRole('button',{name:'Завершить и сохранить'}).click();
+    await rival.getByRole('heading',{name:'Ничья'}).waitFor();
+    await rival.getByRole('button',{name:'Реванш',exact:true}).waitFor();
+    await rival.screenshot({path:path.join(shots,'duel-mobile.png')});
+    await rival.close();
     await page.screenshot({path:path.join(shots,'patch-result.png'),animations:'disabled'});
     await page.getByRole('button',{name:'К играм',exact:true}).click();
     await page.getByRole('heading',{name:'CANYON RUSH',exact:true}).click();
@@ -118,8 +159,22 @@ async function main(){
     await page.getByRole('heading',{name:'Совместная игра'}).waitFor();
     await page.getByRole('button',{name:'Сезон',exact:true}).click();
     await page.getByRole('heading',{name:'Сезонный пропуск'}).waitFor();
+    await page.locator('.pass-hero img').evaluate(img=>img.decode());
     await page.locator('.season-tile').last().waitFor();
     assert.equal(await page.locator('.season-tile').count(),50);
+    for(const width of widths){
+      await page.setViewportSize({width,height:844});
+      await page.evaluate(()=>scrollTo(0,0));
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Сезон ${width}px`);
+      await page.screenshot({path:path.join(shots,`season-${width}.png`),animations:'disabled'});
+    }
+    await page.getByRole('button',{name:'41–50',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#pass-chapter-5').getBoundingClientRect().top<innerHeight);
+    await page.evaluate(()=>scrollTo(0,0));
+    if(await page.getByRole('button',{name:'Забрать всё',exact:true}).isEnabled()){
+      await page.getByRole('button',{name:'Забрать всё',exact:true}).click();
+      await page.getByText('Получено наград',{exact:false}).waitFor();
+    }
     await page.getByRole('button',{name:'Рейтинг',exact:true}).click();
     await page.getByRole('heading',{name:'Таблицы лидеров'}).waitFor();
     await page.getByRole('button',{name:'Профиль',exact:true}).click();
@@ -143,6 +198,34 @@ async function main(){
       for(const name of names){
         await touch.getByRole('heading',{name,exact:true}).tap();
         await touch.getByRole('button',{name:'Начать',exact:true}).tap();
+        if(name==='DEAD FREQUENCY'){
+          await touch.locator('.signal-map').waitFor();
+          const drone=touch.locator('.signal-cell[data-kind=drone]');
+          const index=Number(await drone.getAttribute('data-index'));
+          const box=await drone.boundingBox();
+          const moves=[{x:0,y:-1,step:-9},{x:0,y:1,step:9},{x:-1,y:0,step:-1},{x:1,y:0,step:1}];
+          const field=await touch.locator('.signal-cell').evaluateAll(cells=>cells.map(cell=>cell.dataset.kind));
+          const move=moves.find(({step})=>field[index+step]==='passage');
+          assert.ok(move,'Из стартовой клетки виден проход');
+          const start={x:box.x+box.width/2,y:box.y+box.height/2};
+          const end={x:start.x+24*move.x,y:start.y+24*move.y};
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[end]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await touch.locator(`.signal-cell[data-index="${index+move.step}"][data-kind=drone]`).waitFor();
+          await drone.tap();
+          await touch.locator('.signal-map[data-echo=true]').waitFor();
+          await touch.screenshot({path:path.join(shots,'touch-dead-frequency.png'),animations:'disabled'});
+          await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
+          continue;
+        }
+        if(name==='FOLDLINE'){
+          const field=touch.locator('.fold-map');
+          await field.waitFor();
+          await touch.getByRole('button',{name:'Согнуть секцию · Левая'}).tap();
+          await touch.getByRole('button',{name:'Закрыть игру',exact:true}).tap();
+          continue;
+        }
         const canvas=touch.locator('.touch-field canvas');
         await canvas.waitFor();
         const field=await canvas.boundingBox();
@@ -225,7 +308,7 @@ async function main(){
       } finally {await late.close();}
     }
     assert.deepEqual(errors,[]);
-    console.log(`Chromium: 10 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
+    console.log(`Chromium: 12 игровых экранов, пауза и выход, 7 ширин, сезон, рейтинг, профиль, тема, офлайн. Скриншоты: ${shots}`);
   } finally { await browser.close(); }
 }
 main().catch((error)=>{console.error(error);process.exitCode=1;});
