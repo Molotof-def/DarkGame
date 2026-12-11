@@ -1,4 +1,6 @@
 export const gameIcons = {
+  dead_frequency:'<circle cx="12" cy="12" r="3"/><path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8"/>',
+  foldline:'<path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/>',
   magnet_rift:'<path d="M5 6v7a7 7 0 0 0 14 0V6h-4v7a3 3 0 0 1-6 0V6H5Zm0 4h4m6 0h4M7 2v2m10-2v2"/>',
   comet_relay:'<path d="M4 20 9 15m-4 0 4-4m0 8 4-4"/><path d="M10 14c-1-4 4-10 10-10 0 6-6 11-10 10Z"/><circle cx="16" cy="8" r="1"/>',
   canyon_rush:'<path d="m12 3 8 16-8-4-8 4 8-16Zm0 5v4"/>',

@@ -48,6 +48,9 @@ export function drawMagnet(c,s,input){
   }
   c.save();
   c.setLineDash([5,6]);ring(c,s.x,s.y,s.radius,tone+'85');c.restore();
+  if(s.ballast){
+    polygon(c,[[s.x-13,s.y+8],[s.x+13,s.y+8],[s.x+17,s.y+20],[s.x-17,s.y+20]],'#805434','#ffd39c');
+  }
   if(s.shield)ring(c,s.x,s.y,27,'#f7f1bc',2.2);
   if(s.last&&!input.reduced&&s.tick-s.last<17)ring(c,s.x,s.y,20+(s.tick-s.last)*1.7,(s.flash==='hit'?'#ff838a':input.effect||tone)+'9a');
   polygon(c,[[s.x-16,s.y+8],[s.x-10,s.y-13],[s.x+10,s.y-13],[s.x+16,s.y+8],[s.x+8,s.y+15],[s.x-8,s.y+15]],input.skin||'#a7afba','#0e1018',2);

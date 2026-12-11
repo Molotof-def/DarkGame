@@ -1,4 +1,4 @@
-import { shareText } from '../share.js';
+import { shareText,hasPreparedSharing,sharePrepared } from '../share.js';
 import {loadStageTexture} from './stage-textures.mjs';
 import { REWORK_HINTS } from './run-briefs.mjs';
 import { cosmeticColor } from './cosmetic-palette.mjs';
@@ -11,12 +11,14 @@ import { settings, sfx, dprCap } from '../settings.js';
 import { refreshMe, state } from '../state.js';
 import { GAMES } from './catalog.mjs';
 import { storePending, forgetPending, pendingResult, replayPending } from './pending.js';
-import { POLARITY_BIT } from './magnet-rift.mjs';
+import { POLARITY_BIT,packMagnet } from './magnet-rift.mjs';
 import { getEngine, levelCount, options, ENDLESS_REVISION } from './engine.mjs';
 
 const KEY = { ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyE:'skill',KeyQ:'anchor',KeyH:'heat',KeyC:'cool',KeyV:'vent',Enter:'cast',Space:'fire' };
 const RHYTHM = { KeyD:'left',KeyF:'down',KeyJ:'up',KeyK:'right',ArrowLeft:'left',ArrowDown:'down',ArrowUp:'up',ArrowRight:'right' };
 const BITS = {left:1,right:2,up:4,down:8,fire:16};
+const steeringGames=new Set(['canyon_rush','comet_relay','magnet_rift','dive_veil']);
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
 const VARIANTS = {
   void_survivor: ['Разведчик','Защитник','Техник'],
   neon_drift: ['Контур','Ударник','Стрела'],
@@ -26,7 +28,7 @@ const VARIANTS = {
 const names = { 'up':'↑',down:'↓',left:'←',right:'→' };
 let open = false;
 
-export async function openGame(gameId, difficulty = 2, challengeDay = null) {
+export async function openGame(gameId, difficulty = 2, challengeDay = null, duel = null, initialLevel = 1) {
   const id=originalGame(gameId);
   const endless=id!==gameId;
   if(open||!Object.hasOwn(GAMES,gameId))return;
@@ -45,11 +47,12 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
   closeButton.focus();
   const guest = !state.me;
   let game=null,session=null,config=null,log=[],frame=0,last=0,lag=0,ended=false,closing=false,paused=false,active=false,busy=false;
-  let engine;
+  let engine,foldUI,signalUI;
   let held = new Map(), pulse = 0, queue=Promise.resolve(), overlay=null, mode='campaign', ghost=null, ghostRun=0, ghostTicks=0;
-  let canvas, drawn, notice, metrics, boards, tools, bank, polarityButton, selected=null;
+  let canvas, drawn, notice, metrics, boards, tools, bank, waveTag, polarityButton, splitChip, duelChip, selected=null;
   let drawFunc, bindTouch, touch, teaching, shot=false, lastWave=1, lastPaint=0, burstAt=0, effectFrame=0, shotElapsed=0, shotStart=0, shotView=null;
   const gestureGame=TOUCH_GAMES[id];
+  const steering=steeringGames.has(id);
   let flightStarted=!gestureGame;
   function touchVisual(){
     return {...touch?.view(),scenery:settings.scenery,bursts:settings.bursts,spark:Math.max(0,1-(performance.now()-burstAt)/380),detail:settings.quality!=='low',contrast:settings.contrast,skin:cosmeticColor(state.me?.skin),effect:cosmeticColor(state.me?.effect?.replace('studio-effect-','studio-skin-'))};
@@ -88,7 +91,7 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     }
     if(!active||paused||ended||event.target.matches('input,select,textarea'))return null;
     if((event.code==='Space'||event.code==='Enter')&&event.target.closest('button'))return null;
-    return gameKey[event.code]||null;
+    return id==='dead_frequency'&&event.code==='Space'?'scan':gameKey[event.code]||null;
   }
   function down(event) {
     if(event.code==='Tab'){
@@ -105,6 +108,10 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
       event.preventDefault();if(!event.repeat)flipPolarity();return;
     }
     const action=keyboardAction(event);
+    if(active&&!ended&&!paused&&steering&&['left','right','up','down'].includes(action)){
+      event.preventDefault();
+      revealField();held.set(event.code,BITS[action]);return;
+    }
     if(active&&!ended&&!paused&&engine.gesture==='swipe'&&['left','right','up','down'].includes(action)){
       event.preventDefault();revealField();act('move',['left','right','up','down'].indexOf(action));return;
     }
@@ -169,6 +176,7 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
       if(session)log.push(index===undefined?[action]:[action,index]);
       if(gestureGame&&['grow','launch','move','wire'].includes(action))burstAt=performance.now();
       sfx('tap');render();
+      foldUI?.animateFold(boards,action);
       if(action==='launch'&&previous.path?.length&&settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
         shot=true;shotElapsed=0;shotStart=performance.now();
         shotView={...engine.view(game),state:previous};
@@ -197,6 +205,14 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     if(log.at(-1)?.[0]===mask)log.at(-1)[1]++;
     else log.push([mask,1]);
   }
+  function steerByKeys(keys){
+    if(!keys)return 0;
+    const state=game.inner||game;
+    const x=clamp(state.x+((keys&2?1:0)-(keys&1?1:0))*50,0,360);
+    if(id==='canyon_rush')return 1+Math.round(x);
+    const y=clamp(state.y+((keys&8?1:0)-(keys&4?1:0))*50,0,420);
+    return id==='magnet_rift'?packMagnet(x,y):1+Math.round(y/420*63)*64+Math.round(x/360*63);
+  }
   function loop(now) {
     if(paused||ended||closing)return;
     if(!last)last=now;
@@ -204,14 +220,19 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     const step=1000/30;
     while(lag>=step&&!game.result){
       lag-=step;
-      let mask=(touch?.read()||0)|pulse;pulse=0;for(const bit of held.values())mask|=bit;
+      let keys=0;
+      for(const bit of held.values())keys|=bit;
+      const touchMask=touch?.read()||0;
+      const mask=steering?(touchMask||steerByKeys(keys))|pulse:touchMask|pulse|keys;
+      pulse=0;
       const soundBefore=game.hits;
       const signalBefore=game.signal;
       engine.tick(game,mask);
       if(session)addRun(mask);
       if(game.signal!==signalBefore&&game.signal!==undefined){
         burstAt=now;
-        const hit=id==='magnet_rift'&&(game.inner||game).flash==='hit';
+        const flash=(game.inner||game).flash;
+        const hit=id==='magnet_rift'&&flash==='hit'||id==='comet_relay'&&flash==='miss';
         sfx(hit?'error':'ok');if(gestureGame)haptic(hit?'warning':'light');
       }
       const chart=game.inner||game;
@@ -221,17 +242,19 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
         if(Number.isInteger(beat)&&beat>=0)sfx(beat%4===0?'ok':'tick');
         if(soundBefore!==game.hits)sfx('hit');
       }
-      if(ghost?.log[ghostRun]&&!ghost.state.result){
+      if(ghost?.log[ghostRun]&&typeof ghost.log[ghostRun][0]==='number'&&!ghost.state.result){
         const [ghostMask, length]=ghost.log[ghostRun];
         engine.tick(ghost.state,ghostMask);
         if(++ghostTicks===length){ghostRun++;ghostTicks=0;}
       }
     }
     const v=engine.view(game);
-    if(ghost)v.state.ghost=ghost.state;
+    if(ghost&&id==='neon_drift')v.state.ghost=ghost.state;
+    const racing=id==='canyon_rush'&&ghost;
+    const liveGhost=racing&&typeof ghost.log[ghostRun]?.[0]==='number'&&!ghost.state.result?ghost.state.inner:null;
     if(!gestureGame||game.result||settings.fps!==30||now-lastPaint>=32){
       lastPaint=now;
-      drawFunc(drawn,id,v,color,gestureGame?touchVisual():undefined);
+      drawFunc(drawn,id,v,color,gestureGame?{...touchVisual(),raceGhost:liveGhost}:undefined);
     }
     if(game.tick%5<2)render(v);
     if(game.result)finish();else frame=requestAnimationFrame(loop);
@@ -252,8 +275,10 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
   function render(v=engine.view(game)) {
     if(endless&&game.wave!==lastWave){
       lastWave=game.wave;
-      if(settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-        canvas?.animate([{filter:'brightness(1.16)'},{filter:'brightness(1)'}],{duration:280,easing:'ease-out'});
+      if(settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&waveTag){
+        const announcement=h('span',{class:'wave-arrival','aria-hidden':'true'},'Серия '+lastWave);
+        waveTag.replaceChildren(announcement);
+        announcement.addEventListener('animationend',()=>announcement.remove(),{once:true});
       }
     }
     if(polarityButton){
@@ -261,6 +286,25 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
       polarityButton.dataset.polarity=String(coil.polarity);
       const label=coil.polarity===1?'+ Плюс':'− Минус';
       if(polarityButton.lastChild.textContent!==label)polarityButton.lastChild.textContent=label;
+    }
+    if(splitChip){
+      const index=(game.splits?.length||0)-1;
+      const reference=ghost.state.splits?.[index];
+      const delta=reference===undefined?null:game.splits[index]-reference;
+      const text=delta===null?'Твой призрак · '+fmt(ghost.score):`Участок ${index+1} · ${delta>0?'+':''}${fmt(delta)} очк.`;
+      if(splitChip.textContent!==text){
+        splitChip.textContent=text;
+        splitChip.dataset.lead=delta===null||delta===0?'even':delta>0?'ahead':'behind';
+      }
+    }
+    if(duelChip){
+      const target=config.duel.target;
+      const gap=target-(game.points||0)+1;
+      const caption=gap>0?'До победы в вызове · '+fmt(gap)+' очк.':'Результат автора уже побит';
+      if(duelChip.textContent!==caption){
+        duelChip.textContent=caption;
+        duelChip.dataset.lead=gap>0?'even':'ahead';
+      }
     }
     if(bank)bank.disabled=!game.cleared&&!(id==='canyon_rush'&&game.points>0);
     if(notice.textContent!==v.status)notice.textContent=v.status;
@@ -271,7 +315,7 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     }
     if(!v.canvas){
       const activeEl=document.activeElement;
-      const index=[...boards.querySelectorAll('button')].indexOf(activeEl);
+      const index=Array.from(boards.querySelectorAll('button')).indexOf(activeEl);
       const before=[];
       if(v.briefing)before.push(h('p',{class:'game-briefing'},v.briefing));
       if(v.station)before.push(h('div',{class:'orbital-layout'},v.station.map(([label,mark,count])=>
@@ -287,12 +331,13 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
         h('div',{class:'frontier-track',dataset:{route:index,selected:String(track.selected)}},h('strong',{},track.color),
           h('div',{class:'rail-line'},track.trains.length?null:h('small',{},'Свободно'),...track.trains.map(([eta,wanted])=>h('span',{dataset:{route:wanted},title:'До прибытия: '+eta},eta)))))));
       if(v.ledger)before.push(h('ol',{class:'frontier-ledger'},v.ledger.map(([label,value])=>h('li',{},h('b',{},label),h('span',{},value)))));
-      boards.replaceChildren(...before,...(v.boards|| (v.cells?[v]:[])).map(board),
+      boards.replaceChildren(...before,...(v.signalField?[signalUI.signalBoard(v,act)]:v.foldline?[foldUI.foldBoard(v,act),foldUI.foldToolbar(act)]:(v.boards||(v.cells?[v]:[])).map(board)),
         ...(v.selectors||[]).map(({action,index,label})=>h('button',{class:'btn ghost',onclick:()=>act(action,index)},label)));
       if(index>=0)boards.querySelectorAll('button')[index]?.focus({preventScroll:true});
       for(const button of tools.children){
         const action=button.dataset.action;
-        button.disabled=Boolean(v.enabled&&!v.enabled.includes(action));
+        button.disabled=Boolean(v.enabled&&!v.enabled.includes(action)||v.signalField&&action==='scan'&&v.state.steps-v.state.echo<4);
+        if(button.disabled&&button===document.activeElement)screen.focus({preventScroll:true});
         if(v.targeted?.includes(action))button.setAttribute('aria-pressed',String((selected||v.targeted[0])===action));
       }
     }
@@ -312,13 +357,16 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     if(gestureGame){
       touch=bindTouch(canvas,engine,()=>game.inner||game,act,revealField,paintTouch,()=>active&&!paused&&!ended&&!closing&&!shot);
       teaching=h('p',{class:'touch-coach'},endless&&REWORK_HINTS[id]||gestureGame[5]);
-      const field=h('div',{class:'touch-field'},canvas,settings.hints?teaching:null);
+      waveTag=h('div',{class:'wave-notice'});
+      const field=h('div',{class:'touch-field'},canvas,settings.hints?teaching:null,waveTag);
       if(settings.scenery&&settings.quality!=='low')loadStageTexture(id,()=>{if(!closing&&!ended&&!flightStarted&&!shot)paintTouch();});
       const undo=engine.gesture==='swipe'?h('button',{class:'btn ghost',onclick:()=>act('undo')},'Отменить ход'):null;
       bank=endless?h('button',{class:'btn ghost',disabled:true,onclick:()=>act('bank')},'Завершить и сохранить'):null;
       polarityButton=engine.gesture==='magnet'?h('button',{class:'btn magnet-switch',type:'button',
         'aria-label':'Сменить полярность',onclick:flipPolarity},icon('magnet_rift'),'+ Плюс'):null;
-      content.replaceChildren(notice,metrics,field,h('div',{class:'run-actions'},polarityButton,undo,bank));
+      splitChip=id==='canyon_rush'&&ghost?h('p',{class:'race-split','aria-live':'off'}):null;
+      duelChip=config.duel?h('p',{class:'race-split','aria-live':'off'}):null;
+      content.replaceChildren(notice,metrics,field,...[splitChip,duelChip].filter(Boolean),h('div',{class:'run-actions'},polarityButton,undo,bank));
       render(v);paintTouch();screen.focus();return;
     }
     for(const [action,label] of Object.entries(engine.actions)){
@@ -345,7 +393,8 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
         if(Math.max(Math.abs(x),Math.abs(y))>22)act(Math.abs(x)>Math.abs(y)?(x>0?'right':'left'):(y>0?'down':'up'));
       };
     }
-    content.replaceChildren(notice,metrics,canvas||boards,tools);
+    if((v.foldline||v.signalField)&&endless)bank=h('button',{class:'btn ghost',type:'button',disabled:true,onclick:()=>act('bank')},'Завершить и сохранить');
+    content.replaceChildren(notice,metrics,canvas||boards,tools,...(bank?[h('div',{class:'run-actions'},bank)]:[]));
     render(v);
     if(v.canvas){drawFunc(drawn,id,v,color,gestureGame?touchVisual():undefined);frame=requestAnimationFrame(loop);}
     if(!v.canvas)notice.setAttribute('aria-live','polite');else notice.setAttribute('aria-live','off');
@@ -358,22 +407,81 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
     const chosen=config?.difficulty||difficulty;
     const daily=config?.challengeDay;
     const headline=failed?'Поражение':response.personalBest?(daily?'Личный рекорд дня':'Личный рекорд'):endless?'Успешный забег':'Победа';
+    const target=response.stats?.duel?.target;
+    const delta=typeof target==='number'?response.score-target:null;
+    const verdict=delta===null?null:delta>0?'Результат побит':delta===0?'Ничья':'Результат устоял';
+    const splitScores=response.stats?.splits;
+    const splitCompare=ghost?.state.splits||[];
+    const scale=Math.max(response.score,target||0,1);
     const waves=response.stats?.waves;
-    const highlights=Object.entries({cargo:'Груз',combo:'Лучшее комбо',scans:'Сканирования',relics:'Реликвии'})
+    const highlights=Object.entries({cargo:'Груз',combo:'Лучшее комбо',scans:'Сканирования',relics:'Реликвии',rare:'Редкие находки',heavy:'Тяжёлый груз',precise:'Точные пролёты',rescued:'Спасено капсул',silent:'Секторы без контакта',pulses:'Импульсы'})
       .filter(([key])=>response.stats?.[key]!==undefined);
     const shareStatus=h('p',{class:'result-share-status',role:'status'});
     const fallback=h('textarea',{class:'in',hidden:true,readonly:true,'aria-label':'Текст результата'});
-    const share=h('button',{class:'btn ghost',onclick:async()=>{
-      share.disabled=true;
-      try{
-        const text=[`DARK GAME · ${name}`,`${fmt(response.score)} очков · ${difficultyNames[chosen]}`,waves!==undefined?`Серии: ${waves}`:'',response.practice?'Тренировочный забег':''].filter(Boolean).join('\n');
+    const shareBox=h('section',{class:'finish-share',hidden:true,'aria-label':'Карточка результата'});
+    let card=null;
+    const canShare=Boolean(session&&!response.practice);
+    const text=[`DARK GAME · ${name}`,`${fmt(response.score)} очков · ${difficultyNames[chosen]}`,
+      waves!==undefined?`Серии: ${waves}`:'',response.practice?'Тренировочный забег':''].filter(Boolean).join('\n');
+    const share=h('button',{class:'btn ghost','aria-expanded':'false',onclick:async()=>{
+      if(!canShare){
         shareStatus.textContent=await shareText({text,url:state.me?.playLink||location.origin},fallback);
+        return;
+      }
+      const opening=shareBox.hidden;
+      shareBox.hidden=!opening;
+      share.setAttribute('aria-expanded',String(opening));
+      if(!opening||card)return;
+      share.disabled=true;
+      shareStatus.textContent='Готовим карточку…';
+      try{
+        card=await api.post('/result-shares',{session,prepare:hasPreparedSharing()});
+        if(closing)return;
+        const preview=h('img',{src:card.image,alt:`${name}, ${fmt(response.score)} очков`,width:960,height:504});
+        const linkBtn=h('button',{class:'btn ghost',onclick:async()=>{
+          shareStatus.textContent=await shareText({text,url:card.url},fallback);
+        }},icon('share'),'Отправить ссылку');
+        const sendPhoto=card.preparedId?h('button',{class:'btn rebirth-primary',onclick:()=>{
+          try{
+            sharePrepared(card.preparedId,ok=>{
+              shareStatus.textContent=ok?'Карточка отправлена':'Можно попробовать ещё раз или отправить ссылку.';
+            });
+          }catch(_){shareStatus.textContent='Telegram предложит отправить ссылку через соседнюю кнопку.';}
+        }},icon('share'),'Отправить фото с кнопкой'):null;
+        const copy=h('button',{class:'btn ghost',onclick:async()=>{
+          try{
+            await navigator.clipboard.writeText(card.url);shareStatus.textContent='Ссылка скопирована';
+          }catch(_){
+            fallback.value=card.url;fallback.hidden=false;fallback.focus();fallback.select();
+            shareStatus.textContent='Скопируй выделенную ссылку';
+          }
+        }},icon('copy'),'Копировать ссылку');
+        shareBox.replaceChildren(preview,h('div',{class:'finish-share-actions'},sendPhoto,linkBtn,copy));
+        shareStatus.textContent=card.duel?'Друг получит ту же карту и увидит свой счёт рядом с твоим.':
+          card.preparedId?'Выбери чат в Telegram после нажатия кнопки.':'По ссылке откроется карточка с кнопкой «Играть».';
+        shareBox.scrollIntoView({block:'nearest',behavior:settings.effects&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+        (sendPhoto||linkBtn).focus({preventScroll:true});
+      }catch(error){
+        shareBox.hidden=true;share.setAttribute('aria-expanded','false');
+        shareStatus.textContent=error.message;
       }finally{share.disabled=false;}
-    }},icon('share'),'Поделиться');
+    }},icon('share'),canShare?'Поделиться карточкой':'Поделиться');
     content.replaceChildren(h('section',{class:'panel rb-result finish-card',dataset:{result:failed?'loss':'win'}},
       h('div',{class:'finish-hero'},h('img',{src:`/media/${id}.webp`,alt:''}),
         h('div',{class:'finish-caption'},h('span',{class:'finish-game'},icon(gameId),name),h('h2',{},headline))),
       h('div',{class:'finish-main'},h('div',{class:'finish-score'},h('strong',{class:'rb-result-score'},fmt(response.score)),h('span',{},'Очки')),
+        verdict?h('section',{class:'duel-compare',dataset:{lead:delta===0?'even':delta>0?'ahead':'behind'}},
+          h('h3',{},verdict),h('dl',{},h('div',{},h('dt',{},'Твои очки'),h('dd',{},fmt(response.score))),
+            h('div',{},h('dt',{},'Очки автора'),h('dd',{},fmt(target))),
+            h('div',{},h('dt',{},'Разница'),h('dd',{},(delta>0?'+':'')+fmt(delta)))),
+          h('div',{class:'duel-bars','aria-hidden':'true'},
+            ...[response.score,target].map(score=>h('span',{},h('i',{style:{width:score/scale*100+'%'}}))))):null,
+        splitScores?.length?h('details',{class:'race-splits'},h('summary',{},'Отсечки по участкам'),
+          h('ol',{},splitScores.map((score,i)=>{
+            const difference=splitCompare[i]===undefined?null:score-splitCompare[i];
+            return h('li',{},h('span',{},'Участок '+(i+1)),h('b',{},fmt(score)),
+              h('small',{},difference===null?'':(difference>0?'+':'')+fmt(difference)+' к призраку'));
+          }))):null,
         h('dl',{class:'finish-stats'},h('div',{},h('dt',{},daily?'Режим':'Сложность'),h('dd',{},daily?'Забег дня':difficultyNames[chosen])),
           waves!==undefined?h('div',{},h('dt',{},'Серии'),h('dd',{},waves)):null,
           highlights.map(([key,label])=>h('div',{},h('dt',{},label),h('dd',{},response.stats[key])))),
@@ -382,10 +490,10 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
         response.levelUp?h('p',{class:'rb-level-up'},`Новый уровень: ${response.level}`):null,
         (response.achievements||[]).map(a=>h('p',{},a.title)),
         h('div',{class:'finish-actions'},
-          h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(gameId,chosen,challengeDay);}},icon('play'),'Ещё раз'),
-          share,h('button',{class:'btn ghost',onclick:()=>{close();window.dispatchEvent(new CustomEvent('dg:navigate',{detail:daily?'home':'games'}));}},daily?'К забегу дня':'К играм')),shareStatus,fallback)));
-    content.querySelector('.finish-caption h2').tabIndex=-1;
-    content.querySelector('.finish-caption h2').focus({preventScroll:true});
+          h('button',{class:'btn rebirth-primary',onclick:()=>{close();openGame(gameId,chosen,challengeDay,duel,config?.level);}},icon('play'),duel?'Реванш':'Ещё раз'),
+          share,h('button',{class:'btn ghost',onclick:()=>{close();window.dispatchEvent(new CustomEvent('dg:navigate',{detail:daily?'home':'games'}));}},daily?'К забегу дня':'К играм')),shareStatus,shareBox,fallback)));
+    const heading=content.querySelector('.finish-caption h2');
+    heading.tabIndex=-1;heading.focus({preventScroll:true});
     haptic(failed?'light':'success');sfx(failed?'end':'win');
     if(session)refreshMe().catch(()=>{});
   }
@@ -419,27 +527,35 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
   async function menu() {
     content.replaceChildren(h('p',{role:'status'},'Загрузка игры…'));
     engine=await getEngine(gameId);
+    if(id==='dead_frequency')signalUI=await import('./dead-frequency-ui.js');
+    if(id==='foldline')foldUI=await import('./foldline-ui.js');
     if(gestureGame){
       ({drawTouch:drawFunc}=await import('./touch-draw.mjs'));
       ({bindTouch}=await import('./touch-input.mjs'));
     } else if(engine.realtime)drawFunc=FRONTIER[id]?(await import('./frontier-draw.mjs')).drawFlight:(await import('./draw.mjs')).canvasDraw;
     if(closing)return;
+    let rival=null;
+    if(duel&&!guest){
+      rival=await api.get(`/result-shares/${duel}/duel`);
+      if(rival.game!==gameId)throw new Error('Вызов относится к другой игре');
+      difficulty=rival.difficulty;
+    }
     const info=state.me ? api.get(`/games/${gameId}/progress`).catch(()=>null) : null;
     if(closing)return;
     const choices=h('select',{id:'rb-difficulty','aria-label':'Сложность'},h('option',{value:1,selected:difficulty===1},'Лёгкая'),h('option',{value:2,selected:difficulty===2},'Обычная'),h('option',{value:3,selected:difficulty===3},'Высокая'));
     const levels=endless?null:h('select',{id:'rb-level'},Array.from({length:levelCount(id)},(_,i)=>
-      h('option',{value:i+1,disabled:!guest&&i>0,selected:i===0},`Этап ${i+1}`)));
+      h('option',{value:i+1,disabled:!guest&&i>0,selected:i+1===initialLevel},`Этап ${i+1}`)));
     const variants=VARIANTS[id]?h('select',{id:'rb-variant'},VARIANTS[id].map((title,i)=>h('option',{value:['scout','guardian','tech'][i]},title))):null;
     const modes=id==='circuit_architect'?h('select',{id:'rb-mode'},h('option',{value:'campaign'},'Кампания'),h('option',{value:'daily'},'Задача дня'),h('option',{value:'free'},'Свободная сборка')):null;
     const theme=['quantum_shift','glitch_dungeon'].includes(id)?h('input',{id:'rb-theme',type:'color',value:localStorage.getItem('dg-accent-'+id)||color,oninput:(e)=>{
       screen.style.setProperty('--game-accent',e.target.value);localStorage.setItem('dg-accent-'+id,e.target.value);
     }}):null;
     if(theme)screen.style.setProperty('--game-accent',theme.value);
-    if(challengeDay)choices.disabled=true;
+    if(challengeDay||rival)choices.disabled=true;
     const feedback=h('p',{class:'sub',role:'status'});
     async function start(practice){
       if(busy||closing)return;
-      busy=true;go.disabled=true;sfx('light');
+      busy=true;go.disabled=true;feedback.textContent='';sfx('light');
       try {
         mode=modes?.value||'campaign';
         const player=state.me?.id;
@@ -450,27 +566,38 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
           if(saved)refreshMe().catch(()=>{});
         }
         const values={difficulty:Number(choices.value),level:Number(levels?.value||1),variant:variants?.value||'scout',mode};
-        const start=practice||mode==='free'?{ config:{...options(gameId,values),seed:String(Date.now()),revision:endless?ENDLESS_REVISION:3} }:await api.post('/games/start',{game:gameId,...values,...(challengeDay?{challengeDay}:{})});
+        const start=practice||mode==='free'?{ config:{...options(gameId,values),seed:String(Date.now()),revision:endless?ENDLESS_REVISION:3} }:await api.post('/games/start',{game:gameId,...values,...(challengeDay?{challengeDay}:{}),...(rival?{duel}:{})});
         if(closing){if(start.sessionId)api.post(`/games/${start.sessionId}/action`,{type:'forfeit'}).catch(()=>{});return;}
         session=start.sessionId;config=start.config;game=engine.create(config);
-        if(id==='neon_drift'&&config.ghost?.log)ghost={log:config.ghost.log,state:engine.create({...config,variant:config.ghost.variant})};
+        if(config.ghost?.log){
+          const {ghost:reference,...simulation}=config;
+          if(reference.variant)simulation.variant=reference.variant;
+          ghost={log:reference.log,score:reference.score,state:engine.create(simulation)};
+        }
         active=true;pauseButton.classList.remove('hidden');
         build();
       } catch(error){feedback.textContent=error.message;go.disabled=false;}
       finally{busy=false;}
     }
-    const go=h('button',{class:'btn rebirth-primary',onclick:()=>start(guest)},icon('play'),guest?'Начать тренировку':'Начать');
-    const training=(!guest&&!challengeDay)?h('button',{class:'btn ghost',onclick:()=>start(true)},'Тренировка'):null;
+    const go=h('button',{class:'btn rebirth-primary',onclick:()=>start(guest)},icon('play'),guest?'Начать тренировку':rival?'Принять вызов':'Начать');
+    const training=(!guest&&!challengeDay&&!rival)?h('button',{class:'btn ghost',onclick:()=>start(true)},'Тренировка'):null;
     const record=h('p',{class:'sub'});
     info?.then(progress=>{
       if(!progress || closing || active)return;
       for(const entry of levels?.options||[])entry.disabled=Number(entry.value)>progress.unlocked;
+      if(levels?.selectedOptions[0]?.disabled)levels.value='1';
       if(progress.best)record.textContent=`Рекорд: ${fmt(progress.best)} · Матчей: ${progress.plays}`;
     });
     content.replaceChildren(h('section',{class:'panel rb-menu'},
       h('img',{src:`/media/${id}.webp`,alt:'',class:'rb-menu-cover'}),
       h('div',{},h('span',{class:'game-genre'},genre),h('h2',{},name),h('p',{},challengeDay?'Забег дня на общей карте. Счёт попадёт в отдельный рейтинг.':description),
+        rival?h('div',{class:'duel-target'},icon('target'),h('div',{},h('b',{},'Побей '+fmt(rival.score)+' очк.'),
+          h('p',{},'Та же карта и сложность, что в карточке.'))):null,
+        id==='dead_frequency'&&endless&&!rival&&!challengeDay?h('button',{class:'btn ghost',onclick:()=>{close();openGame('dead_frequency',Number(choices.value));}},'Кампания · 8 секторов'):null,
+        id==='canyon_rush'&&endless&&!rival&&!challengeDay?h('p',{class:'sub'},'Сохрани заезд на этой трассе, чтобы в следующий раз увидеть свой призрак.'):null,
         h('p',{class:'game-briefing'},((endless&&REWORK_HINTS[id])||gestureGame?.[5])||({
+          dead_frequency:'Смахни для шага. Коснись дрона или нажми пробел для импульса. Выведи капсулы через шлюз. Сторожи реагируют на импульс.',
+          foldline:'Проведи по секции и отпусти, чтобы согнуть её. Коснись соседней клетки или используй стрелки. Включи питание и доберись до шлюза.',
           solar_sail:'Удерживай тягу, чтобы менять скорость. Перед стыковкой зажми тормоз или пробел.',
           phase_courier:'Стрелки влево и вправо сменяют полосу, пробел меняет фазу, стрелка вверх включает рывок.',
           prism_vault:'Нажимай на зеркала, чтобы повернуть их. Луч должен пройти через каждый ромб.',
@@ -487,7 +614,7 @@ export async function openGame(gameId, difficulty = 2, challengeDay = null) {
           h('label',{},'Сложность',choices),levels?h('label',{},'Уровень',levels):null,
           variants?h('label',{},id==='neon_drift'?'Машина':'Персонаж',variants):null,
           modes?h('label',{},'Режим',modes):null,theme?h('label',{},id==='glitch_dungeon'?'Цвет экипировки':'Цвет мира',theme):null),
-        endless?h('p',{class:'run-note'},'Играй, пока держишься. После первой удачной серии можно сохранить результат.'):null,record,go,training,feedback)));
+        endless?h('p',{class:'run-note'},'Играй, пока держишься. После первой удачной серии можно сохранить результат.'):null,record,go,training,id==='foldline'&&endless&&!rival&&!challengeDay?h('button',{class:'btn ghost',onclick:()=>{close();openGame('foldline',Number(choices.value));}},'Кампания · 12 карт'):null,feedback)));
   }
   try { await menu(); }
   catch(error) { if(!closing)content.replaceChildren(h('p',{role:'alert'},error.message)); }

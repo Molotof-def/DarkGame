@@ -36,7 +36,8 @@ export function endurance(id,engine,maxLevel){
   function finish(state,ending){
     outcome(state,state.cleared>0,state.points,{
       mode:'endless',ending,waves:state.cleared,difficulty:state.config.difficulty,
-      ...(state.runStats||{})
+      ...(state.runStats||{}),
+      ...(id==='canyon_rush'&&state.splits?{splits:state.splits}: {})
     });
   }
   function advance(state){
@@ -44,17 +45,22 @@ export function endurance(id,engine,maxLevel){
     if(!local)return;
     const factor=[0,1,1.22,1.5][state.config.difficulty];
     state.points+=Math.round((local.score+(local.won?state.wave*30:0))*factor);
+    if(id==='dead_frequency')state.runStats={rescued:(state.runStats?.rescued||0)+local.stats.rescued,
+      pulses:(state.runStats?.pulses||0)+local.stats.pulses,silent:(state.runStats?.silent||0)+local.stats.silent};
+    if(id==='comet_relay'&&state.config.revision>=8)state.runStats={precise:(state.runStats?.precise||0)+local.stats.precise};
     if(id==='magnet_rift')state.runStats={cargo:(state.runStats?.cargo||0)+local.stats.caught,
-      combo:Math.max(state.runStats?.combo||0,local.stats.combo)};
+      combo:Math.max(state.runStats?.combo||0,local.stats.combo),
+      ...(state.config.revision>=9?{heavy:(state.runStats?.heavy||0)+local.stats.heavy}:{})};
     if(id==='dive_veil'&&state.config.revision>=7)state.runStats={scans:(state.runStats?.scans||0)+local.stats.scanned,
-      relics:(state.runStats?.relics||0)+(local.won?local.stats.relic:0)};
+      relics:(state.runStats?.relics||0)+(local.won?local.stats.relic:0),
+      ...(state.config.revision>=9?{rare:(state.runStats?.rare||0)+(local.won?local.stats.rare:0)}:{})};
     if(!local.won){finish(state,'loss');return;}
     state.cleared++;state.signal++;
     state.inner=spawn(state.config,++state.wave);
   }
   return {
     ...engine,maxTicks:RUN_TICKS,
-    create(config){return {config,inner:spawn(config,1),wave:1,cleared:0,points:0,tick:0,signal:0,actionsTaken:0,precise:0};},
+    create(config){return {config,inner:spawn(config,1),wave:1,cleared:0,points:0,tick:0,signal:0,actionsTaken:0,precise:0,crossed:0,...(id==='canyon_rush'&&config.revision>=9?{splits:[]}: {})};},
     act(state,action,index){
       if(action==='bank'){
         if(!state.cleared&&!(id==='canyon_rush'&&state.points>0))return false;
@@ -72,20 +78,21 @@ export function endurance(id,engine,maxLevel){
       const previous=game.signal;
       if(id==='canyon_rush'){
         const last=game.gates.at(-1),rng=game.rng;
-        const tier=Math.floor(game.clean/5);
+        const tier=Math.floor((state.config.revision>=9?state.crossed:game.clean)/5);
         const previousIndex=game.index;
         game.gates.push({at:last.at+Math.max(state.config.revision>=6?47:56,94-tier*(state.config.revision>=6?4:3)),x:limit(last.x+rng(180)-90,55,305),
           width:Math.max(46,102-state.config.difficulty*9-tier*3)});
         engine.tick(game,input);
         if(game.index===previousIndex)game.gates.pop();
         else {
-          const crossed=game.gates.shift();game.index=0;
+          const crossed=game.gates.shift();game.index=0;state.crossed++;
           if(game.last>0){
             const center=state.config.revision>=4&&Math.abs(game.x-crossed.x)<=crossed.width*.18;
             state.points+=90+Math.min(15,game.combo)*10+25*state.config.difficulty+(center?45:0);
             if(center)state.precise++;
             state.cleared=Math.floor(game.clean/5);
           }
+          if(state.splits&&state.crossed%5===0)state.splits.push(state.points);
           state.wave=1+Math.floor(game.clean/5);
           if(!game.result&&game.clean&&game.clean%9===0&&game.last>0)game.hull=Math.min(5-state.config.difficulty,game.hull+1);
         }
@@ -103,6 +110,7 @@ export function endurance(id,engine,maxLevel){
       if(id==='canyon_rush'){
         view.metrics[1]=['Ворота',state.inner.clean];
         if(state.config.revision>=4)view.metrics.push(['По центру',state.precise]);
+        if(state.splits)view.metrics.push(['Участок',state.splits.length+1]);
       }
       return {...view,metrics:[['Счёт',state.points],['Темп',state.wave],...view.metrics],
         status:view.status};

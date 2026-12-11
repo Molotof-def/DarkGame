@@ -1,7 +1,10 @@
 import { api, tg, hasLaunchCredentials, telegramLaunch, telegramReady } from './api.js';
 import { h, $, icon, toast, openSheet } from './ui.js';
 import { state, refreshMe } from './state.js';
-import { hub, catalog, seasonView } from './views/rebirth.js';
+import {hub,catalog} from './views/rebirth.js';
+import {community} from './views/community.js';
+import {seasonView} from './views/season.js';
+import {GAMES} from './rebirth/catalog.mjs';
 import { missions } from './views/missions.js';
 import { board } from './views/board.js';
 import { profile,cosmeticShop } from './views/profile.js';
@@ -27,7 +30,7 @@ function configureTelegram() {
 configureTelegram();
 window.addEventListener('dg:telegram-ready',configureTelegram);
 
-const VIEWS = { home:hub,games:catalog,season:seasonView,missions,board,profile,shop:cosmeticShop,
+const VIEWS = { community, home:hub,games:catalog,season:seasonView,missions,board,profile,shop:cosmeticShop,
   admin: async(root) => {
     if(!state.me.isAdmin){root.textContent='Доступ закрыт';return;}
     root.append(h('h1',{class:'page-title'},'Управление DARK GAME'));
@@ -42,7 +45,7 @@ let renderToken = 0;
 function drawNav() {
   const items = NAV;
   const currentTab=state.tab==='shop'?'profile':state.tab;
-  $('#sectionName').textContent = NAV.find(([id]) => id === currentTab)?.[1] || '';
+  $('#sectionName').textContent = NAV.find(([id]) => id === currentTab)?.[1] || (currentTab==='community'?'Сообщество':'');
   $('#nav').replaceChildren(...items.map(([id, label, ic]) => h('button', { class: state.tab === id ? 'on' : '', 'aria-current': state.tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic), label)));
 }
 async function go(tab) {
@@ -103,15 +106,26 @@ async function boot() {
       } finally { clearTimeout(wait); }
     }
     attemptedWithCredentials = hasLaunchCredentials();
-    const referralTicket = new URLSearchParams(location.search).get('invite');
+    const query=new URLSearchParams(location.search);
+    const referralTicket=query.get('invite');
     const s = await api.post('/session', referralTicket ? {referralTicket} : {});
     await refreshMe();
-    const qref = new URLSearchParams(location.search).get('ref') || '';
+    const qref=query.get('ref')||'';
+    const play=s.play||query.get('play');
+    const duel=s.duel||query.get('duel');
     const sp = s.startParam || qref;
     drawNav(); go(location.pathname === '/admin' && state.me?.isAdmin ? 'admin' : 'home');
     const pending = await replayPending(state.me.id);
     if(pending){toast(`Результат сохранён: ${pending.score} очков`,'ok');refreshMe().catch(()=>{});}
-    if (/^f_[A-Za-z0-9]{4,12}$/.test(sp) && sp.slice(2)!==state.me.friendCode) {
+    if(Object.hasOwn(GAMES,play)&&location.pathname!=='/admin'){
+      if(query.has('play')){
+        const clean=new URL(location.href);
+        for(const key of ['play','invite','duel'])clean.searchParams.delete(key);
+        history.replaceState(null,'',clean);
+      }
+      const {openGame}=await import('./rebirth/player.js');
+      await openGame(play,2,null,/^[A-Za-z0-9_-]{24}$/.test(duel||'')?duel:null);
+    }else if (/^f_[A-Za-z0-9]{4,12}$/.test(sp) && sp.slice(2)!==state.me.friendCode) {
       const close=openSheet(h('div',{class:'stack'},h('h2',{},'Приглашение в друзья'),h('p',{class:'sub'},`Игровой ID: ${sp.slice(2)}`),
         h('button',{class:'btn rebirth-primary',onclick:async()=>{
           try{await api.post('/friends/add',{code:sp});toast('Заявка отправлена','ok');close();}

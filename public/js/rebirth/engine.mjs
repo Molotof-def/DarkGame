@@ -6,8 +6,10 @@ import { GAMES } from './catalog.mjs';
 const flight = new Set(['solar_sail','phase_courier']);
 const touchArcades=new Set(['canyon_rush','pulse_stage','crystal_sort']);
 const expansion=new Set(['dive_veil','hex_bloom']);
-export const ENDLESS_REVISION = 7;
+export const ENDLESS_REVISION = 9;
 const games = {
+  dead_frequency:['./dead-frequency.mjs','dead_frequency',8],
+  foldline:['./foldline.mjs','foldline',12],
   ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,entry])=>[id,[id==='magnet_rift'?'./magnet-rift.mjs':id==='comet_relay'?'./comet-relay.mjs':expansion.has(id)?'./touch-expansion.mjs':touchArcades.has(id)?'./touch-arcades.mjs':'./touch-puzzles.mjs',id,entry[4]]])),
   ...Object.fromEntries(Object.entries(FRONTIER).map(([id,entry])=>[id,[flight.has(id)?'./frontier-flight.mjs':'./frontier-puzzles.mjs',id,entry[4]]])),
   void_survivor: ['./arcades.mjs','void_survivor',5],

@@ -10,7 +10,11 @@ const runDescriptions = {
   hex_bloom:'Расширяй сад, пробирайся к воде и собирай семена.',
 };
 
+const foldline=['FOLDLINE','Пространственная головоломка','Сгибай секции станции, открывай путь к шлюзу и забирай груз.','#ffd39e','games'];
+const deadFrequency=['DEAD FREQUENCY','Стелс-головоломка','Спаси капсулы в тёмной станции. Импульс проявляет путь и выдаёт твою позицию.','#a9f6df','games'];
 export const GAMES = Object.freeze({
+  dead_frequency:deadFrequency,dead_frequency_run:deadFrequency,
+  foldline,foldline_run:foldline,
   ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,[name,genre,desc,color]])=>[id+'_run',[name,genre,runDescriptions[id]||desc,color,'games']])),
   ...Object.fromEntries(Object.entries(TOUCH_GAMES).map(([id,[name,genre,desc,color]])=>[id,[name+' · Архив',genre,desc,color,'games']])),
   ...Object.fromEntries(Object.entries(FRONTIER).map(([id,[name,genre,description,color]])=>[id,[name,genre,description,color,'games']])),
@@ -29,4 +33,4 @@ export const GAMES = Object.freeze({
 });
 export const GAME_IDS = Object.freeze(Object.keys(GAMES));
 
-export const SPOTLIGHT = Object.freeze(['magnet_rift','comet_relay', ...Object.keys(TOUCH_GAMES).filter(id=>!['magnet_rift','comet_relay'].includes(id))].map(id=>id+'_run'));
+export const SPOTLIGHT = Object.freeze(['dead_frequency_run','foldline_run',...['magnet_rift','comet_relay', ...Object.keys(TOUCH_GAMES).filter(id=>!['magnet_rift','comet_relay'].includes(id))].map(id=>id+'_run')]);
