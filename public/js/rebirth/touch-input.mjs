@@ -72,7 +72,7 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
     if(!engine.realtime)redraw();
   };
   const cancel=e=>{
-    if(fingers.delete(e.pointerId)){pull=null;swipe=null;bloomPreview=null;if(engine.gesture==='sort')cancelDrop();if(!engine.realtime)redraw();}
+    if(fingers.delete(e.pointerId)){aimPoint=null;pull=null;swipe=null;bloomPreview=null;if(engine.gesture==='sort')cancelDrop();if(!engine.realtime)redraw();}
   };
   canvas.onpointercancel=cancel;canvas.onlostpointercapture=cancel;
   return {
@@ -85,6 +85,10 @@ export function bindTouch(canvas,engine,state,act,ready,redraw,live){
       laneTap=0;return mask;
     },
     view:()=>({bloomPreview:settings.hints?bloomPreview:null,pull:settings.hints?pull:null,pointer:settings.touchGuide?fingers.values().next().value:null,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.classList.contains('calm')}),
-    reset(){fingers.clear();aimPoint=null;pull=null;swipe=null;bloomPreview=null;laneTap=0;cancelDrop();}
+    reset(){
+      const pointers=[...fingers.keys()];
+      fingers.clear();aimPoint=null;pull=null;swipe=null;bloomPreview=null;laneTap=0;cancelDrop();
+      for(const id of pointers)if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    }
   };
 }

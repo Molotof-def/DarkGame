@@ -14,6 +14,12 @@ export const dive_veil = {
       state.relic={x:180+(rng(1)>.5?90:-90),y:325};
       state.vents=range(Math.min(3,1+Math.floor(level/3))).map(i=>({x:i%2?285:75,y:106+i*76,phase:Math.floor(rng(150))}));
     }
+    if(revision>=9){
+      const left=rng(1)<.5;
+      state.stream={x:left?40:320,top:120,bottom:342};
+      state.rare={x:left?288:72,y:108};
+      state.rareScan=0;state.rareTicks=26+difficulty*5;
+    }
     return state;
   },
   tick(s,input){
@@ -21,7 +27,8 @@ export const dive_veil = {
     if(input){
       const x=(input-1)%64*360/63,y=Math.floor((input-1)/64)*420/63;
       const dx=x-s.x,dy=y-s.y,dist=Math.hypot(dx,dy);
-      const step=Math.min(3.2,dist*.2)/Math.max(dist,.001);
+      const speed=returnStream(s)&&dy>0?6.6:3.2;
+      const step=Math.min(speed,dist*.2)/Math.max(dist,.001);
       s.x+=dx*step;s.y+=dy*step;
     }
     if(s.surveying){
@@ -41,6 +48,12 @@ export const dive_veil = {
       s.pearls=s.pearls.filter(p=>Math.hypot(p.x-s.x,p.y-s.y)>17);
       if(before!==s.pearls.length){s.found++;s.signal++;s.last=s.tick;}
     }
+    if(s.rare){
+      const diving=Math.hypot(s.rare.x-s.x,s.rare.y-s.y)<18;
+      s.rareScan=diving?s.rareScan+1:0;
+      if(diving)s.oxygen-=.48;
+      if(s.rareScan>=s.rareTicks){s.rare=null;s.rareRecovered=true;s.signal++;s.last=s.tick;}
+    }
     const inside=s.eddies.find(e=>Math.hypot(eddyX(e,s.tick)-s.x,e.y-s.y)<e.r);
     if(inside&&s.currents){
       const vx=s.x-eddyX(inside,s.tick),vy=s.y-inside.y;
@@ -51,12 +64,13 @@ export const dive_veil = {
     if(s.air.length<beforeAir){s.oxygen=Math.min(100,s.oxygen+22);s.signal++;s.last=s.tick;}
     s.oxygen=Math.max(0,s.oxygen-(inside?.26+s.difficulty*.075:.034));
     const won=!s.pearls.length&&Math.hypot(s.dock.x-s.x,s.dock.y-s.y)<22;
-    if(won||s.oxygen<=0||s.tick===this.maxTicks)outcome(s,won,s.found*150+(won?450+Math.round(s.oxygen*5)+(s.recovered?275:0):0),
-      s.surveying?{level:s.level,scanned:s.found,relic:s.recovered?1:0}:{level:s.level});
+    if(won||s.oxygen<=0||s.tick===this.maxTicks)outcome(s,won,s.found*150+(won?450+Math.round(s.oxygen*5)+(s.recovered?275:0)+(s.rareRecovered?650:0):0),
+      s.surveying?{level:s.level,scanned:s.found,relic:s.recovered?1:0,...(s.stream?{rare:s.rareRecovered?1:0}:{})}:{level:s.level});
   },
-  view(s){return {canvas:true,w:360,h:420,state:s,status:s.pearls.length?(s.surveying?'Задержись у маяка для сканирования. Обходи гейзеры.':'Собери жемчужины и обходи воронки'):'Возвращайся к бую',
+  view(s){return {canvas:true,w:360,h:420,state:s,status:s.pearls.length?(s.surveying?'Задержись у маяка для сканирования. Обходи гейзеры.':'Собери жемчужины и обходи воронки'):s.stream?'Возвращайся к бую. Голубое течение ускоряет подъём.':'Возвращайся к бую',
     metrics:[['Кислород',Math.ceil(s.oxygen)+'%'],[s.surveying?'Маяки':'Жемчужины',s.found+'/'+s.count],...(s.surveying?[['Реликвия',s.recovered?'В отсеке':'На дне']]:[])]};}
 };
+export const returnStream=(s)=>s.stream&&!s.pearls.length&&Math.abs(s.x-s.stream.x)<26&&s.y>=s.stream.top-10&&s.y<=s.stream.bottom;
 export const ventActive=(vent,tick)=>(vent.phase+tick)%150>=105;
 export const eddyX=(eddy,tick)=>eddy.x+Math.sin(eddy.phase+tick*.019)*39;
 

@@ -59,6 +59,13 @@ function drawScene(ctx,id,{state:s,w,h},color,input){
       ring(gate.x,y,6,'#ffd688');
       line([[gate.x-13,y-8],[gate.x,y-3],[gate.x+13,y-8]],'#ffe5a0',2);
     }
+    if(input.raceGhost){
+      const gx=input.raceGhost.x;
+      ctx.save();ctx.globalAlpha=.55;
+      if(Math.abs(gx-s.x)<12){ctx.strokeStyle='#a5e8ff';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(gx,y0,21,0,Math.PI*2);ctx.stroke();}
+      else shape([[gx,y0-16],[gx+15,y0+10],[gx,y0+6],[gx-15,y0+10]],'#a5e8ff');
+      ctx.restore();
+    }
     const hit=s.tick-Math.abs(s.last)<12&&s.last;
     if(hit&&!input.reduced)ring(s.x,y0,14+(s.tick-Math.abs(s.last))*2,null,s.last<0?'#ec977f':'#ffd98a');
     if(!input.reduced)for(let i=0;i<5;i++)line([[s.x-7+i*3,y0+10],[s.x-7+i*3,y0+17+(s.tick+i*7)%15]],(input.effect||'#f7a16b')+'90',2);

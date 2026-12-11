@@ -54,12 +54,21 @@ function playerPanel(me) {
 
 export async function hub(root) {
   const me = state.me;
+  const resume=h('button',{class:'signal-link',hidden:true});
+  const signals=h('div',{class:'hub-signals'});
+  const notice=h('button',{class:'hub-signal',onclick:()=>nav('community')},icon('users'),'Сообщество');
+  const reward=h('button',{class:'hub-signal',onclick:()=>nav('season')},icon('gift'),'Боевой пропуск');
+  const daily=h('button',{class:'hub-signal',onclick:()=>document.querySelector('.daily-run').scrollIntoView({block:'start'})},icon('target'),'Забег дня');
+  signals.append(resume,notice,daily,reward);
+  const contract=h('section',{class:'signal-contract',hidden:true});
+  const operations=h('aside',{class:'signal-ops','aria-label':'Твои задания и прогресс'},
+    h('h2',{},'На связи'),signals,contract);
   const featured = h('section', { class:'feature', 'aria-label':'Игровая витрина' });
   const switcher = h('div',{class:'feature-switcher','aria-label':'Выбор игры'});
   function feature(id){
     const [name,genre,description] = GAMES[id];
     featured.dataset.game = id;
-    featured.replaceChildren(cover(id,true),
+    featured.replaceChildren(cover(id,true),h('i',{class:'feature-motion','aria-hidden':'true'}),
       h('div',{class:'feature-content'},h('h2',{},name),h('p',{},description),
         h('div',{class:'feature-actions'},h('button',{class:'btn rebirth-primary',onclick:()=>play(id)},icon('play'),'Играть'),h('span',{class:'feature-genre'},icon(id),genre))));
     if(!document.body.classList.contains('calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -72,7 +81,7 @@ export async function hub(root) {
   const launchers=h('div',{class:'hub-launchers','aria-label':'Быстрый запуск'},
     ['canyon_rush_run','pulse_stage_run'].map(id=>h('button',{class:'hub-launch',onclick:()=>play(id)},
       cover(id,false,true),h('span',{},icon(id),h('strong',{},GAMES[id][0])),icon('play'))));
-  root.classList.add('landing');
+  root.classList.add('landing','hub-v6');
   const challenge = h('section',{class:'panel daily-run','aria-label':'Забег дня'});
   const missions = h('div', { class: 'panel-data' }, 'Загрузка заданий…');
   const season = h('div', { class: 'panel-data' }, 'Загрузка сезона…');
@@ -85,14 +94,15 @@ export async function hub(root) {
     h('section', { class: 'panel' }, sectionHeader('Друзья', 'Приглашения', () => nav('social')), h('div', { class: 'panel-data', id: 'friends-online' }, 'Загрузка списка…')));
   const quick = [...favorites()].filter((id) => SPOTLIGHT.includes(id));
   root.append(
-    h('div',{class:'hub-heading'},h('div',{class:'hub-title'},h('h1',{class:'page-title'},'Игровой центр'),h('p',{},'Десять игр с управлением пальцем')),
+    h('div',{class:'hub-heading'},h('div',{class:'hub-title'},h('h1',{class:'page-title'},'Игровой центр'),null),
       h('div',{class:'hub-tools'},
         h('button',{class:'text-button',onclick:()=>nav('social')},icon('users'),'Друзья'),
         h('button',{class:'text-button',onclick:()=>nav('shop')},icon('star'),'Косметика'),
         h('button',{class:'text-button',onclick:()=>nav('games')},'Каталог игр',icon('arrow')))),
-    h('div',{class:'flight-deck'},featured,h('div',{class:'flight-index'},h('h2',{},'Библиотека'),switcher)),
-    launchers,
+    h('div',{class:'signal-layout'},featured,operations),
+    h('section',{class:'signal-library'},sectionHeader('Библиотека','Все игры',()=>nav('games')),switcher),
     challenge,
+    launchers,
     h('div',{class:'dashboard-layout'},h('div',{class:'dashboard-main'},
       h('section',{class:'panel'},sectionHeader('Недавние игры'),current),
       quick.length ? h('section',{class:'panel'},sectionHeader('Избранное'),
@@ -100,15 +110,35 @@ export async function hub(root) {
       h('section',{class:'panel'},sectionHeader('Новости и события','Календарь',()=>nav('news')),news)),right));
   await Promise.allSettled([
     showChallenge(challenge),
+    api.get('/community').then(data=>{
+      if(data.club)notice.replaceChildren(icon('users'),data.club.name+' · '+data.club.legs.length+'/3');
+      else if(data.feed.length)notice.replaceChildren(icon('users'),data.feed[0].name+' · новый результат');
+    }),
     api.get('/missions').then((r) => {
+      const weekly=r.weekly?.items.find(item=>item.id==='w_dead_silent');
+      if(weekly){
+        contract.hidden=false;
+        contract.replaceChildren(h('h3',{},weekly.title),h('p',{},weekly.desc),
+          h('div',{class:'contract-progress'},bar(weekly.progress/weekly.target*100),h('span',{},weekly.progress+'/'+weekly.target)),
+          h('div',{class:'contract-actions'},h('button',{class:'text-button',onclick:()=>play('dead_frequency_run')},icon('play'),'В игру'),
+            h('button',{class:'text-button',onclick:()=>nav('missions')},weekly.claimable?'Забрать '+weekly.tokens+' DT':'Все задания')));
+      }
       const items = (r.daily?.items || r.missions || []).slice(0, 3);
       missions.replaceChildren(...(items.length ? items.map((item) => h('p', {}, item.title,
         h('small', {}, ` ${item.progress || 0}/${item.target || 1}`))) : [h('p', {}, 'Задания доступны в отдельном разделе.')]));
     }, () => { missions.textContent = 'Задания недоступны'; }),
-    api.get('/season').then((r) => { season.textContent = r.active ? `${r.active.name} · ${r.progress.level}/50` : 'Сейчас нет активного сезона'; }, () => { season.textContent = 'Не удалось загрузить сезон'; }),
+    api.get('/season').then((r) => { if(r.active){
+      const available=r.rewards.filter(item=>!item.claimed&&item.tier<=r.progress.level).length;
+      reward.replaceChildren(icon('gift'),available?'Наград доступно · '+available:r.progress.level<50?'До награды · '+(100-r.progress.xp%100)+' EXP':'Пропуск завершён');
+    }
+    season.textContent = r.active ? `${r.active.name} · ${r.progress.level}/50` : 'Сейчас нет активного сезона'; }, () => { season.textContent = 'Не удалось загрузить сезон'; }),
     api.get('/matches').then((r) => {
       const rows = Array.isArray(r) ? r : r.matches || [];
       const games = [...new Set(rows.map((match) => match.game).filter(id=>SPOTLIGHT.includes(id)))].slice(0, 6);
+      if(games.length){
+        resume.replaceChildren(icon('play'),h('span',{},h('b',{},'Продолжить'),h('small',{},GAMES[games[0]][0])));
+        resume.hidden=false;resume.onclick=()=>play(games[0]);
+      }
       if (games.length) current.replaceChildren(...games.map((id) =>
         h('button', { class: 'text-button', onclick: () => play(id) }, icon('play'), GAMES[id][0])));
     }, () => { current.textContent = 'История недоступна'; }),
@@ -175,22 +205,3 @@ export async function catalog(root) {
   } catch (_) { /* Каталог доступен при сбое статистики. */ }
 }
 
-export async function seasonView(root) {
-  root.append(h('h1', { class: 'page-title' }, 'Сезонный пропуск'));
-  const box = h('section', { class: 'panel' }, 'Загрузка…');
-  root.append(box);
-  const r = await api.get('/season');
-  if (r.history?.length)root.append(h('section',{class:'panel stack'},h('h2',{},'Прошедшие сезоны'),r.history.map((s)=>h('p',{},s.name))));
-  if (!r.active) { box.textContent = 'Сейчас нет активного сезона.'; return; }
-  const progress = r.progress;
-  box.replaceChildren(h('div',{class:'season-summary'},h('div',{},h('h2', {}, r.active.name), h('p', {}, r.active.description)),
-    h('div',{class:'season-progress'},h('p',{},`Уровень ${progress.level} из 50`),bar(progress.level*2),h('p',{class:'sub'},`${fmt(progress.xp)} EXP`))),
-    h('div', { class: 'season-grid' }, r.rewards.map((reward) => h('article', { class: 'panel season-tile', dataset:{status:reward.claimed?'claimed':reward.tier>progress.level?'locked':'ready'} },
-      h('b', {}, reward.tier), h('span', {}, reward.name),
-      h('button', { class: 'btn ghost', disabled: reward.claimed || reward.tier > progress.level, onclick: async (event) => {
-        const button = event.currentTarget;
-        button.disabled = true;
-        try { await api.post('/season/claim', { tier: reward.tier }); button.textContent = 'Получено'; button.closest('.season-tile').dataset.status = 'claimed'; refreshMe().catch(()=>{}); }
-        catch (error) { button.textContent = error.message; button.disabled = false; }
-      } }, reward.claimed ? 'Получено' : reward.tier > progress.level ? 'Закрыто' : 'Забрать')))));
-}

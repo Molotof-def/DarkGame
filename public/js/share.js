@@ -25,3 +25,11 @@ export async function shareText({text,url},fallback){
   fallback.value=value;fallback.hidden=false;fallback.focus();fallback.select();
   return 'Скопируй текст';
 }
+
+export function hasPreparedSharing(){
+  return typeof tg?.shareMessage==='function'&&Boolean(tg.isVersionAtLeast?.('8.0'));
+}
+
+export function sharePrepared(id,callback){
+  return tg.shareMessage(id,callback);
+}

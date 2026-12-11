@@ -1,3 +1,5 @@
+import {previewItem} from './item-preview.js';
+import {editShowcase,showcaseView} from './community.js';
 import { expeditionPigments,studioPigment } from '../rebirth/cosmetic-palette.mjs';
 import { h, icon, avatar, rankChip, bar, fmt, toast, haptic, timeAgo, skeletons, openSheet, safeClass, pigmentStyle } from '../ui.js';
 import { api } from '../api.js';
@@ -32,6 +34,7 @@ export async function profile(root, initialTab = 'overview') {
   root.classList.add('profile-page');
   root.append(h('h1',{class:'page-title'},'Профиль'),identity,
     h('div',{class:'catalog-filters',style:{margin:'8px 0'}},
+      h('button',{class:'btn ghost',onclick:()=>editShowcase().catch(error=>toast(error.message,'err'))},'Настроить витрину'),
       h('span',{class:'sub'},`ID: ${me.friendCode||'—'}`),
       h('span',{class:'sub'},me.favoriteGame?`Любимая: ${GAMES[me.favoriteGame]?.[0]||me.favoriteGame}`:null),
       h('button',{class:'btn ghost',onclick:()=>window.dispatchEvent(new CustomEvent('dg:navigate',{detail:'collection'}))},'Коллекция')),
@@ -72,7 +75,7 @@ async function hist(body) {
   if (!rows.length) return body.replaceChildren(h('div', { class: 'empty' }, 'История пуста — сыграй первый матч.'));
   body.replaceChildren(...rows.map((m) => h('div', { class: 'item' },
     h('div', { class: 'grow' }, h('div', { class: 'iname' }, m.gameName),
-      h('div', { class: 'isub' }, [m.stats?.challengeDay?'Забег дня':null,m.stats?.ending==='loss'?'Поражение':m.won?'Успех':null,
+      h('div', { class: 'isub' }, [m.stats?.duel?'Вызов':m.stats?.challengeDay?'Забег дня':null,m.stats?.ending==='loss'?'Поражение':m.won?'Успех':null,
         timeAgo(m.played_at),`+${m.xp_gain} EXP`,`+${m.token_gain} DT`].filter(Boolean).join(' · '))),
     h('div', { style: { textAlign: 'right' } }, h('div', { class: 'val' }, fmt(m.score)), h('div', { class: `isub ${m.rating_change >= 0 ? 'pos' : 'neg'}` }, (m.rating_change >= 0 ? '+' : '') + m.rating_change)))));
 }
@@ -160,7 +163,7 @@ async function shop(body,refreshCard,standalone=false) {
         }finally{busy=false;if(action.isConnected)action.disabled=false;}
       }},label);
     return h('article',{class:'shopi'+(item.equipped?' eq':''),tabindex:-1,dataset:{item:item.id}},
-      h('div',{class:'shop-preview'},preview),
+      h('button',{class:'shop-preview','aria-label':'Примерить '+item.name,onclick:()=>previewItem(item)},preview),
       h('div',{class:'shop-item-copy'},h('small',{},TYPE_NAMES[item.type]),h('b',{},item.name)),
       action);
   }
@@ -172,10 +175,10 @@ export async function showPlayer(id) {
   openSheet(box);
   try {
     const p = await api.get('/players/' + id);
-    box.replaceChildren(card(p),
+    box.replaceChildren(...[card(p),showcaseView(p.showcase),
       h('p',{class:'sub'},`ID: ${p.gameId||'—'}${p.favoriteGame?` · любимая игра: ${GAMES[p.favoriteGame]?.[0]||p.favoriteGame}`:''}`),
       p.comparison?h('p',{class:'sub'},`Достижения: ${fmt(p.comparison.theirs)} · общих с тобой: ${fmt(p.comparison.shared)}`):null,
       h('div', { class: 'kpi', style: { gridTemplateColumns: 'repeat(3,1fr)' } },
-      [['Матчей', p.games], ['Побед', p.wins], ['Лучший', p.best]].map(([k, v]) => h('div', {}, h('b', {}, fmt(v)), h('span', {}, k)))));
+      [['Матчей', p.games], ['Побед', p.wins], ['Лучший', p.best]].map(([k, v]) => h('div', {}, h('b', {}, fmt(v)), h('span', {}, k))))].filter(Boolean));
   } catch (e) { box.replaceChildren(h('div', { class: 'empty' }, e.message)); }
 }
