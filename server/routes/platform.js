@@ -26,26 +26,48 @@ router.get('/season',ah(async(req,res)=>{
       ON c.season_id=r.season_id AND c.tier=r.tier AND c.telegram_id=$2 WHERE r.season_id=$1 ORDER BY r.tier`,[active.id,req.user.id]),
   ]);
   const xp=progress.rows[0]?.xp||0;
-  res.json({active,history,progress:{xp,level:Math.floor(xp/100)},rewards:rewards.rows.map(({tier,reward,claimed})=>({tier,name:Season.label(reward),claimed}))});
+  res.json({active,history,progress:{xp,level:Math.floor(xp/100)},rewards:rewards.rows.map(({tier,reward,claimed})=>
+    ({tier,name:Season.label(reward),claimed,item:reward.item||null,tokens:reward.tokens||0,xp:reward.xp||0,seasonXp:reward.seasonXp||0}))});
 }));
 
-router.post('/season/claim',ah(async(req,res)=>{
-  const tier=req.body?.tier,id=req.user.id;
-  if(!Season.valid(tier,1,50))throw httpError(400,'Некорректный уровень пропуска');
-  const reward=await tx(async(c)=>{
+async function claimSeason(id,seasonId,tier) {
+  return tx(async(c)=>{
     await c.query('SELECT telegram_id FROM players WHERE telegram_id=$1 FOR UPDATE',[id]);
     const season=await Season.alive(c);
     if(!season)throw httpError(404,'Сезон завершён');
+    if(seasonId!=null&&String(season.id)!==String(seasonId))throw httpError(409,'Открылся новый сезон. Обнови пропуск.');
     const xp=(await c.query('SELECT xp FROM season_progress WHERE season_id=$1 AND telegram_id=$2',[season.id,id])).rows[0]?.xp||0;
-    if(xp<tier*100)throw httpError(409,'Не хватает сезонного опыта');
-    const row=(await c.query('SELECT reward FROM season_rewards WHERE season_id=$1 AND tier=$2',[season.id,tier])).rows[0];
-    if(!row)throw httpError(404,'Награда не найдена');
-    const r=await c.query('INSERT INTO season_claims(season_id,telegram_id,tier) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING tier',[season.id,id,tier]);
-    if(!r.rowCount)throw httpError(409,'Награда уже получена');
-    await Season.give(c,id,row.reward);
-    return row.reward;
+    const level=Math.floor(xp/100);
+    if(tier&&tier>level)throw httpError(409,'Не хватает сезонного опыта');
+    const {rows}=await c.query(`WITH claimed AS (
+      INSERT INTO season_claims(season_id,telegram_id,tier)
+      SELECT season_id,$2,tier FROM season_rewards
+      WHERE season_id=$1 AND tier<=$3 AND ($4::int IS NULL OR tier=$4)
+      ON CONFLICT DO NOTHING RETURNING tier
+    )
+    SELECT r.tier,r.reward FROM claimed c JOIN season_rewards r ON r.season_id=$1 AND r.tier=c.tier ORDER BY r.tier`,
+    [season.id,id,level,tier]);
+    if(tier&&!rows.length){
+      if(!(await c.query('SELECT 1 FROM season_rewards WHERE season_id=$1 AND tier=$2',[season.id,tier])).rowCount)throw httpError(404,'Награда не найдена');
+      throw httpError(409,'Награда уже получена');
+    }
+    for(const row of rows)await Season.give(c,id,row.reward);
+    return rows;
   });
-  res.json({ok:true,reward});
+}
+
+router.post('/season/claim',ah(async(req,res)=>{
+  const {tier,seasonId}=req.body||{};
+  if(!Season.valid(tier,1,50))throw httpError(400,'Некорректный уровень пропуска');
+  const [row]=await claimSeason(req.user.id,seasonId,tier);
+  res.json({ok:true,reward:row.reward});
+}));
+
+router.post('/season/claim-all',limited,ah(async(req,res)=>{
+  const seasonId=req.body?.seasonId;
+  if(!identity(seasonId))throw httpError(400,'Открой активный пропуск');
+  const rewards=await claimSeason(req.user.id,seasonId,null);
+  res.json({ok:true,tiers:rewards.map(({tier})=>tier)});
 }));
 
 router.post('/promo/redeem',limited,ah(async(req,res)=>{
@@ -102,7 +124,7 @@ router.get('/collection',ah(async(req,res)=>{
     pool.query("SELECT id,played_at, stats->'planet' AS tiles FROM matches WHERE telegram_id=$1 AND game='terra_forge' AND stats ? 'planet' ORDER BY id DESC LIMIT 30",[req.user.id]),
     pool.query("SELECT DISTINCT jsonb_array_elements_text(stats->'finds') AS item FROM matches WHERE telegram_id=$1 AND game='abyss_explorer' AND jsonb_typeof(stats->'finds')='array'",[req.user.id]),
   ]);
-  res.json({items:items.rows.map(item=>({...item,name:C.find(item.item_type,item.item_id)?.name||item.item_id})),planets:planets.rows,finds:finds.rows.map((row)=>row.item)});
+  res.json({items:items.rows.map(item=>({...item,name:Season.label({item:{type:item.item_type,id:item.item_id}})})),planets:planets.rows,finds:finds.rows.map((row)=>row.item)});
 }));
 
 admin.post('/promos',ah(async(req,res)=>{

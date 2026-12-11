@@ -29,7 +29,11 @@ async function give(c,id,reward) {
   if(reward.item)await c.query('INSERT INTO inventory(telegram_id,item_id,item_type) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[id,reward.item.id,reward.item.type]);
 }
 function label(reward) {
-  if(reward.item) return catalog.ITEMS.find((item)=>item.id===reward.item.id)?.name || reward.item.id;
+  if(reward.item){
+    const {type,id}=reward.item;
+    const signal=/^signal-(\d+)$/.exec(id);
+    return catalog.find(type,id)?.name||(type==='collection'&&signal?`Сигнальный модуль ${signal[1]}`:id);
+  }
   return [reward.tokens&&`${reward.tokens} DarkToken`,reward.xp&&`${reward.xp} EXP`,reward.seasonXp&&`${reward.seasonXp} EXP сезона`].filter(Boolean).join(' · ');
 }
 

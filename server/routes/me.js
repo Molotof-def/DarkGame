@@ -36,7 +36,7 @@ router.post('/session', ah(async (req, res) => {
     await pool.query("INSERT INTO telegram_sessions(digest,telegram_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '6 hours')", [sessionDigest(token),u.id]);
   }
   const ref=fromLaunch(u,req.body?.referralTicket,process.env.TELEGRAM_BOT_TOKEN);
-  res.set('Cache-Control', 'no-store').json({ ok:true,startParam:ref?'f_'+ref:u.start_param||null,token });
+  res.set('Cache-Control', 'no-store').json({ok:true,startParam:ref?'f_'+ref:u.start_param||null,play:req.sharedResult?.game,duel:req.sharedResult?.duel?req.sharedResult.slug:undefined,token});
 }));
 
 router.get('/me', ah(async (req, res) => {
@@ -86,7 +86,7 @@ router.get('/players/:id', ah(async (req, res) => {
     AND (p.telegram_id=$2 OR (p.privacy<>'hidden' AND NOT EXISTS
       (SELECT 1 FROM player_blocks b WHERE (b.blocker=$1 AND b.blocked=$2) OR (b.blocker=$2 AND b.blocked=$1))))`, [req.params.id, req.user.id])).rows[0];
   if (!p) throw httpError(404, 'Игрок не найден');
-  const [badges, pg, comparison] = await Promise.all([
+  const [badges, pg, comparison, showcase] = await Promise.all([
     badgesFor(pool, p.telegram_id),
     pool.query('SELECT plays,wins,best_score FROM player_games WHERE telegram_id=$1', [p.telegram_id]),
     pool.query(`SELECT COUNT(*) FILTER(WHERE other.telegram_id=$1)::int theirs,
@@ -94,9 +94,12 @@ router.get('/players/:id', ah(async (req, res) => {
       FROM player_achievements other JOIN achievements a ON a.id=other.achievement_id AND a.active
       LEFT JOIN player_achievements mine ON mine.achievement_id=other.achievement_id AND mine.telegram_id=$2
       WHERE other.telegram_id=$1`,[p.telegram_id,req.user.id]),
+    pool.query('SELECT replay,record,trophy FROM profile_showcase WHERE player=$1',[p.telegram_id]),
   ]);
   const games = pg.rows.reduce((s, r) => s + r.plays, 0), wins = pg.rows.reduce((s, r) => s + r.wins, 0);
-  res.json({ ...publicPlayer(p), gameId:p.friend_code, favoriteGame:p.favorite_game, comparison:comparison.rows[0], badges, games, wins, best: pg.rows.reduce((s, r) => Math.max(s, r.best_score), 0) });
+  const display=showcase.rows[0];
+  if(display?.trophy)display.trophy=require('../lib/season').label({item:{type:'collection',id:display.trophy}});
+  res.json({ ...publicPlayer(p), showcase:display, gameId:p.friend_code, favoriteGame:p.favorite_game, comparison:comparison.rows[0], badges, games, wins, best: pg.rows.reduce((s, r) => Math.max(s, r.best_score), 0) });
 }));
 
 // ───── cosmetics ─────

@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const P = require('./lib/progression');
 const {makeTicket}=require('./lib/referrals');
+const {findShare}=require('./lib/result-shares');
 
 const esc = (s) => String(s || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const webhookSecret = (token) => crypto.createHmac('sha256', 'darkgames-webhook').update(token).digest('hex').slice(0, 48);
@@ -24,7 +25,7 @@ function greeting(from, player) {
   const name = esc(from.first_name || 'игрок');
   if (!player) {
     return `Привет, <b>${name}</b>! 👋\n\nДобро пожаловать в <b>DARK GAME</b> — арену для тех, кто любит играть красиво.\n\n` +
-      '🎮 Десять игр с управлением пальцем\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
+      '🎮 Двенадцать игр с управлением пальцем\n🏆 Рейтинг, 20 рангов и таблицы лидеров\n🎁 Ежедневные награды, миссии и достижения\n💎 Косметика для профиля за DarkToken\n\nНажми кнопку ниже и сыграй первый матч!';
   }
   const rank = P.rankFor(player.rating).name;
   return `С возвращением, <b>${name}</b>! 🔥\n\nУровень <b>${player.level}</b> · ранг <b>${rank}</b> · рейтинг <b>${player.rating}</b> · <b>${player.dark_tokens}</b> DT\n\n` +
@@ -37,7 +38,14 @@ async function handleUpdate(update, deps) {
   if (!msg || !msg.chat || typeof msg.text !== 'string' || !msg.from || msg.chat.type !== 'private') return null;
   const [rawCmd, payload] = msg.text.trim().split(/\s+/, 2);
   const cmd = rawCmd.split('@')[0].toLowerCase();
+  const shared=cmd==='/start'&&payload?.startsWith('s_')?await findShare(pool,payload.slice(2)):null;
   const url = (ref) => {
+    if(shared){
+      const params=new URLSearchParams({play:shared.game,...(shared.duel?{duel:shared.slug}:{})});
+      const ticket=makeTicket(token,msg.from.id,shared.friend_code);
+      if(ticket)params.set('invite',ticket);
+      return base+'/?'+params;
+    }
     if (/^f_[A-Za-z0-9]{4,12}$/.test(ref||''))return `${base}/?ref=${ref}`;
     if (/^r_[A-Za-z0-9]{4,12}$/.test(ref||'')){
       const ticket=makeTicket(token,msg.from.id,ref.slice(2));
@@ -50,7 +58,7 @@ async function handleUpdate(update, deps) {
   if (cmd === '/start') {
     let player = null;
     try { player = (await pool.query('SELECT level, rating, dark_tokens FROM players WHERE telegram_id=$1', [msg.from.id])).rows[0] || null; } catch (_) { /* greet anyway */ }
-    text = greeting(msg.from, player);
+    text = shared?'Открывай игру и попробуй побить результат из карточки.':greeting(msg.from, player);
   } else if (cmd === '/help') {
     text = '<b>DARK GAME</b>\n/start — приветствие и запуск\n/play — открыть игру\n\nВсе награды и рейтинг считает сервер, поэтому играть нужно через кнопку «Играть».';
   } else if (cmd === '/play') {

@@ -9,6 +9,8 @@ const DAILY_POOL = [
   { id: 'd_win1', title: 'Победитель дня', desc: 'Выиграй 1 матч', metric: 'wins', agg: 'sum', target: 1, tokens: 25, xp: 40 },
 ];
 const WEEKLY = [
+  { id: 'w_dead_silent', title: 'Без следа', desc: 'Пройди 3 сектора DEAD FREQUENCY без контакта со сторожами за один забег',
+    metric: 'dead_silent', agg: 'max', target: 3, tokens: 130, xp: 160 },
   { id: 'w_play20', title: 'Марафон', desc: 'Сыграй 20 матчей', metric: 'games', agg: 'sum', target: 20, tokens: 120, xp: 150 },
   { id: 'w_win10', title: 'Серия побед', desc: 'Выиграй 10 матчей', metric: 'wins', agg: 'sum', target: 10, tokens: 150, xp: 200 },
   { id: 'w_score', title: 'Охотник за очками', desc: 'Набери 15 000 очков суммарно', metric: 'score_sum', agg: 'sum', target: 15000, tokens: 100, xp: 120 },
@@ -55,6 +57,7 @@ function eventsFromMatch(game, result) {
   const ev = { games: 1, score_sum: Math.max(0, result.score | 0) };
   if (result.won) { ev.wins = 1; ev['wins_' + game] = 1; }
   ev['plays_' + game] = 1;
+  if(game==='dead_frequency_run')ev.dead_silent=s.silent||0;
   if (game === 'neon_runner') {
     ev.runner_distance = s.distance || 0;
     ev.runner_coins = s.coins || 0;

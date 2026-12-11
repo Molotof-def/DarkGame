@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const { pool,tx } = require('./db');
 const {fromLaunch,recordReferral} = require('./lib/referrals');
+const {findShare}=require('./lib/result-shares');
 
 // Validates Telegram WebApp initData (HMAC-SHA256 with key derived from the bot token).
 function validateInitData(initData, botToken, maxAgeSec = 86400) {
@@ -86,8 +87,11 @@ async function loadPlayer(req, _res, next) {
   try {
     const id = req.user.id;
     let r = await pool.query('SELECT * FROM players WHERE telegram_id=$1', [id]);
+    if(req.path==='/session'&&!req.user.dev&&!req.user.restored&&req.user.start_param?.startsWith('s_')){
+      req.sharedResult=await findShare(pool,req.user.start_param.slice(2));
+    }
     if (!r.rowCount) {
-      const code = req.path === '/session' ? fromLaunch(req.user,req.body?.referralTicket,process.env.TELEGRAM_BOT_TOKEN) : null;
+      const code=req.sharedResult?.friend_code||(req.path==='/session'?fromLaunch(req.user,req.body?.referralTicket,process.env.TELEGRAM_BOT_TOKEN):null);
       r = await tx(async c=>{
         const created=await c.query(
           `INSERT INTO players(telegram_id,username,first_name,photo_url) VALUES($1,$2,$3,$4)

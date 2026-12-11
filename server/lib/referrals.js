@@ -5,12 +5,25 @@ const REWARD = 120;
 const CODE = /^[A-Z0-9]{4,12}$/i;
 const cleanCode = (value) => typeof value === 'string' && CODE.test(value) ? value.toUpperCase() : null;
 
+function botUsername(){
+  const name=process.env.BOT_USERNAME||process.env.BOT_USERNAME_RESOLVED||'';
+  return /^[a-z0-9_]{5,32}$/i.test(name)?name:null;
+}
+
 function botLink(prefix, code = '') {
-  const name = process.env.BOT_USERNAME || process.env.BOT_USERNAME_RESOLVED || '';
-  if (!/^[a-z0-9_]{5,32}$/i.test(name)) return null;
+  const name=botUsername();
   const value=cleanCode(code);
-  if (prefix && !value) return null;
-  return 'https://t.me/' + name + (prefix ? '?start=' + prefix + value : '');
+  if(!name||(prefix&&!value))return null;
+  return 'https://t.me/'+name+(prefix?'?start='+prefix+value:'');
+}
+
+function resultLink(slug){
+  const name=botUsername();
+  if(!name||!/^[A-Za-z0-9_-]{24}$/.test(slug))return null;
+  const payload='s_'+slug;
+  const app=process.env.BOT_APP_SHORT_NAME||'';
+  return /^[A-Za-z0-9_]{3,30}$/.test(app)?`https://t.me/${name}/${app}?startapp=${payload}`:
+    `https://t.me/${name}?start=${payload}`;
 }
 
 function ticketHash(token, userId, code, expires) {
@@ -42,4 +55,4 @@ async function recordReferral(c, userId, code) {
     SELECT $1, telegram_id FROM players WHERE friend_code=$2 AND NOT banned AND telegram_id<>$1
     ON CONFLICT DO NOTHING`,[userId,code]);
 }
-module.exports = { REWARD, botLink, makeTicket, fromLaunch, recordReferral };
+module.exports = { REWARD, botLink, resultLink, makeTicket, fromLaunch, recordReferral };

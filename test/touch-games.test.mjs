@@ -15,6 +15,17 @@ export function playSolution(id,engine,config){
     assert.ok(engine.act(game,name,value));
     log.push([name,value]);
   }
+  if(id==='dead_frequency'){
+    const left=game.exit%9===7;
+    const move=left?'left':'right';
+    for(let i=0;i<3;i++)action(move);
+    for(let i=0;i<6;i++)action('up');
+    for(let i=0;i<6;i++)action(left?'right':'left');
+  }
+  if(id==='foldline'){
+    for(const fold of game.plan)action(fold);
+    for(const i of game.route.slice(1))action(({1:'right','-1':'left',8:'down','-8':'up'})[i-game.player]);
+  }
   if(id==='orbit_flick')action('launch',(game.vy+16)*33+game.vx+16);
   if(id==='patch_bay')for(const path of game.solution)for(const i of path)action('wire',i);
   if(id==='crate_shift')for(const d of game.solution)action('move',d);
@@ -89,7 +100,7 @@ test('results persist over HTTP for all ten touch games',{skip:!process.env.TOUC
   }));
 });
 
-test('all ten runs can finish a series and replay their banked result',async()=>{
+test('all twelve runs can finish a series and replay their banked result',async()=>{
   for(const id of SPOTLIGHT){
     if(id==='canyon_rush_run')continue;
     const base=id.slice(0,-4),engine=await getEngine(id),original=await getEngine(base);
@@ -107,7 +118,7 @@ test('all ten runs can finish a series and replay their banked result',async()=>
   }
 });
 
-test('revision 7 reworks and Comet Relay save real runs over HTTP',{skip:!process.env.RUN40_TEST_URL,timeout:85000},async()=>{
+test('revision 9 reworks and Comet Relay save real runs over HTTP',{skip:!process.env.RUN40_TEST_URL,timeout:85000},async()=>{
   const games=SPOTLIGHT.filter(id=> !['canyon_rush_run','pulse_stage_run'].includes(id));
   await Promise.all(games.map(async(id,index)=>{
     const call=async(method,path,body)=>{
@@ -116,7 +127,7 @@ test('revision 7 reworks and Comet Relay save real runs over HTTP',{skip:!proces
       const data=await response.json();assert.equal(response.status,200,JSON.stringify(data));return data;
     };
     const game=await call('POST','/games/start',{game:id,difficulty:1,level:1});
-    assert.equal(game.config.revision,7);
+    assert.equal(game.config.revision,9);
     const base=id.slice(0,-4),original=await getEngine(base);
     const current=await getEngine(id);
     const firstWave=current.create(game.config).inner;
@@ -172,4 +183,93 @@ test('day challenge uses the same server configuration and a separate verified s
   assert.ok((await call(players[0],'GET','/challenge')).me.score>=result.score);
   assert.equal((await call(players[0],'GET','/'+day.game+'/progress')).best,oldBest);
   await call(players[1],'POST','/'+other.sessionId+'/action',{type:'forfeit'});
+});
+
+test('Comet Relay precision shield absorbs one missed gate',async()=>{
+  const engine=await getEngine('comet_relay');
+  const state=engine.create({level:2,difficulty:2,seed:'shield',revision:8});
+  const health=state.health;
+  for(let n=0;n<3;n++){
+    const gate=state.gates[n];
+    gate.x=state.x;gate.swing=0;gate.y=state.y-state.speed*(state.tick+1);
+    engine.tick(state,0);
+  }
+  assert.equal(state.precise,3);
+  assert.equal(state.shield,true);
+  state.gates[3].x=0;state.gates[3].y=460;
+  engine.tick(state,0);
+  assert.equal(state.shield,false);
+  assert.equal(state.health,health);
+  assert.equal(state.flash,'blocked');
+  state.gates[4].x=0;state.gates[4].y=460;
+  engine.tick(state,0);
+  assert.equal(state.health,health-1);
+});
+
+test('Canyon route is fixed even when players clear different numbers of gates',async()=>{
+  const game=await getEngine('canyon_rush_run');
+  const config={...options('canyon_rush_run',{difficulty:2}),seed:'same-route',revision:9};
+  const a=game.create(config),b=game.create(config);
+  for(let n=0;n<570;n++){
+    game.tick(a,1+Math.round(a.inner.gates[0].x));
+    game.tick(b,1+Math.round(b.inner.gates[0].x));
+    if(n===110)b.inner.clean=0;
+    assert.deepEqual(a.inner.gates,b.inner.gates);
+  }
+  assert.notEqual(a.inner.clean,b.inner.clean);
+  assert.ok(a.splits.length);
+});
+
+test('server keeps the best verified Canyon ghost for the same difficulty and route',{skip:!process.env.RUN40_TEST_URL,timeout:22000},async()=>{
+  const base=process.env.RUN40_TEST_URL+'/api/games';
+  async function call(player,method,path,body){
+    const res=await fetch(base+path,{method,headers:{'x-dev-user':String(player),'content-type':'application/json'},
+      body:body===undefined?undefined:JSON.stringify(body)});
+    const result=await res.json();
+    assert.equal(res.status,200,JSON.stringify(result));return result;
+  }
+  const game='canyon_rush_run';
+  const player=46;
+  const started=await call(player,'POST','/start',{game,difficulty:2});
+  const engine=await getEngine(game), run=engine.create(started.config);
+  const log=[];
+  while(!run.cleared&&!run.result){
+    const mask=1+Math.round(run.inner.gates[0].x);
+    if(log.at(-1)?.[0]===mask)log.at(-1)[1]++;
+    else log.push([mask,1]);
+    engine.tick(run,mask);
+  }
+  await new Promise(resolve=>setTimeout(resolve,run.tick*1000/30+80));
+  const result=await call(player,'POST','/'+started.sessionId+'/action',{type:'submit',log:[...log,['bank']]});
+  assert.equal(result.stats.splits.length,1);
+  const again=await call(player,'POST','/start',{game,difficulty:2});
+  assert.equal(again.config.seed,started.config.seed);
+  assert.ok(again.config.ghost.score>=result.score);
+  const ghost=await replay(game,again.config,again.config.ghost.log,24*60*1000);
+  assert.equal(ghost.score,again.config.ghost.score);
+  const other=await call(47,'POST','/start',{game,difficulty:2});
+  assert.equal(other.config.ghost,undefined);
+});
+
+test('optional cargo and dives trade mobility or oxygen for score',async()=>{
+  const magnet=await getEngine('magnet_rift');
+  const state=magnet.create({seed:'ballast',level:2,difficulty:2,revision:9});
+  state.cargo[0].x=state.x;state.cargo[0].y=state.y-2;state.cargo[0].heavy=true;state.cargo[0].at=0;
+  magnet.tick(state,0);
+  assert.equal(state.heavyCaught,1);
+  assert.equal(state.ballast,54);
+  assert.equal(state.score,300);
+  const origin=state.x;
+  magnet.tick(state,packMagnet(340,345));
+  assert.ok(state.x-origin<=5.25);
+  const dive=await getEngine('dive_veil');
+  const water=dive.create({seed:'rare',level:2,difficulty:2,revision:9});
+  Object.assign(water,{x:water.rare.x,y:water.rare.y,vents:[],eddies:[],air:[]});
+  for(let i=0;i<water.rareTicks;i++)dive.tick(water,0);
+  assert.equal(water.rareRecovered,true);
+  assert.ok(water.oxygen<85);
+  water.pearls=[];
+  Object.assign(water,{x:water.stream.x,y:water.stream.top});
+  dive.tick(water,1+Math.round(350/420*63)*64+Math.round(water.stream.x/360*63));
+  assert.ok(water.y-water.stream.top>6);
 });
